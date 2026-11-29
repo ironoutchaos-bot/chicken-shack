@@ -5,7 +5,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 
-function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
+function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], soldOut = false, user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
   let cursor = 0, clears = 0, confirmations = 0, logins = 0, gatewayCalls = 0
   const slots = [], requests = [], storage = new Map()
   const cart = [{ productId: 'curry-500', name: 'Curry Cut', pricePerKg: packPrice, quantity, imageUrl: null, weightPerUnit: 500, unit: 'g', pieceSize: 'Small', itemNote: 'Cut preference test' }]
@@ -33,6 +33,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       return response({})
     },
     require(name) {
+      if (name === '@/components/SoldOutNotice') return { __esModule: true, default: 'SoldOutNotice' }
       if (name === 'react') return hooks
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx }
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => key })
@@ -42,7 +43,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       throw new Error(`Unexpected dependency: ${name}`)
     },
   })
-  let props = { open: true, onClose() {}, cart, onUpdateQty() {}, onClear() { clears++ }, user, onLoginRequired() { logins++ }, onOrderPlaced() { confirmations++ }, deliveryFee }
+  let props = { soldOutNotice: { enabled: soldOut, style: 'illustrated' }, open: true, onClose() {}, cart, onUpdateQty() {}, onClear() { clears++ }, user, onLoginRequired() { logins++ }, onOrderPlaced() { confirmations++ }, deliveryFee }
   function render() { cursor = 0; return module.exports.default(props) }
   function all(tree, predicate) { const found = []; function visit(node) { if (!node || typeof node !== 'object') return; if (Array.isArray(node)) return node.forEach(visit); if (predicate(node)) found.push(node); visit(node.props?.children) } visit(tree); return found }
   function text(node) { if (typeof node === 'string' || typeof node === 'number') return String(node); if (Array.isArray(node)) return node.map(text).join(''); return node?.props ? text(node.props.children) : '' }
@@ -156,5 +157,19 @@ for (const [name, checkoutResponse, message, displayedTotal] of [
     assert.equal(app.counters().clears, 0)
     assert.ok(app.text(app.render()).includes(message))
     assert.ok(app.text(app.button('Online')).includes(displayedTotal))
+  })
+}
+
+for (const mode of ['cod', 'cashfree']) {
+  test(`${mode} checkout stays open while sold out and saves next-day 9 AM delivery notes`, async () => {
+    const app = checkoutHarness({ mode, soldOut: true })
+    const paymentButton = app.button(mode === 'cod' ? 'Cash on Delivery' : 'Pay')
+    assert.equal(paymentButton.props.disabled, false)
+    app.choosePayment()
+    await app.confirmAddress()
+    const order = app.requests.find(request => request.url === '/api/orders/cod')
+    assert.ok(order)
+    assert.equal(order.body.notes, 'Sold-out preorder: deliver tomorrow at 9 AM.')
+    assert.ok(app.all(app.render(), node => node.type === 'SoldOutNotice').length)
   })
 }

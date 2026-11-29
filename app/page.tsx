@@ -1,6 +1,8 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
+import SoldOutNotice from '@/components/SoldOutNotice'
+import { useSoldOutNotice } from '@/app/order/hooks/useSoldOutNotice'
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -1537,6 +1539,7 @@ export default function Home() {
   const [, setAreaName] = useState("");
 
   // Live settings
+  const soldOutNotice = useSoldOutNotice();
   const [storeOpen, setStoreOpen] = useState(true);
   const [outOfStock, setOutOfStock] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -2179,6 +2182,7 @@ export default function Home() {
         </div>
       </nav>
 
+      {soldOutNotice.enabled && <div style={{ maxWidth: 1000, margin: '100px auto 20px', padding: '0 16px' }}><SoldOutNotice style={soldOutNotice.style} /></div>}
       <section id="hero">
         <div className="hero-wave" aria-hidden="true">
           <svg
@@ -3112,6 +3116,7 @@ export default function Home() {
       />
 
       <CartSheet
+          soldOutNotice={soldOutNotice}
         open={cartOpen}
         onClose={() => setCartOpen(false)}
         cart={cart}

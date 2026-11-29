@@ -1,5 +1,6 @@
 'use client'
 
+import { useSoldOutNotice } from '@/app/order/hooks/useSoldOutNotice'
 import React, { useState, useEffect, useCallback } from 'react'
 import { Bell, X, Plus, Minus, ShoppingBag, ClipboardList, ReceiptText } from 'lucide-react'
 import type { AuthUser } from '@/lib/auth-types'
@@ -63,6 +64,7 @@ export default function OrderApp() {
   const [areaName, setAreaName] = useState('')
 
   // Live settings
+  const soldOutNotice = useSoldOutNotice()
   const [storeOpen,    setStoreOpen]    = useState(true)
   const [outOfStock,   setOutOfStock]   = useState(false)
   const [announcement, setAnnouncement] = useState('')
@@ -339,7 +341,7 @@ export default function OrderApp() {
     <div className="bg-stone-100 flex items-start justify-center overflow-hidden lg:overflow-visible" style={{ height: '100dvh', colorScheme: 'only light' }}>
       <div className="w-full max-w-[430px] lg:max-w-none h-full bg-white flex flex-col lg:flex-row shadow-app">
 
-        {!entryDone ? (
+        {!entryDone && !soldOutNotice.enabled ? (
           <EntryPage onContinue={() => setEntryDone(true)} />
         ) : (
           <>
@@ -398,6 +400,7 @@ export default function OrderApp() {
                     style={{ WebkitOverflowScrolling: 'touch' }}>
                 {activeTab === 'shop' && (
                   <ShopTab
+                    soldOutNotice={soldOutNotice}
                     user={user}
                     cart={cart}
                     onAddToCart={addToCart}
@@ -410,8 +413,8 @@ export default function OrderApp() {
                     cartItemCount={cartItemCount}
                     areaName={areaName}
                     pincode={pincode ?? undefined}
-                    storeOpen={storeOpen}
-                    outOfStock={outOfStock}
+                    storeOpen={soldOutNotice.enabled || storeOpen}
+                    outOfStock={outOfStock && !soldOutNotice.enabled}
                     announcement={announcement}
                     bannerImages={bannerImages}
                     productOrder={productOrder}
@@ -657,6 +660,7 @@ export default function OrderApp() {
         />
 
         <CartSheet
+          soldOutNotice={soldOutNotice}
           open={cartOpen}
           onClose={() => setCartOpen(false)}
           cart={cart}

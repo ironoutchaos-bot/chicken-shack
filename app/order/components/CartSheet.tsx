@@ -1,5 +1,7 @@
 'use client'
 
+import SoldOutNotice from '@/components/SoldOutNotice'
+import type { SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
 import { X, Minus, Plus, Trash2, ShoppingBag, Loader2, ShieldCheck, Banknote, AlertTriangle, RotateCcw, Tag, CheckCircle2 } from 'lucide-react'
 import { type CartItem } from '@/lib/supabase-browser'
@@ -11,6 +13,7 @@ import { getAnalyticsDeviceId, trackFunnelEvent } from '@/lib/analytics-client'
 type CheckoutMode = 'cashfree' | 'cod'
 
 interface Props {
+  soldOutNotice?: SoldOutNoticeSettings
   open: boolean
   onClose: () => void
   cart: CartItem[]
@@ -46,6 +49,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, msg: string): Promise<T
 }
 
 export default function CartSheet({
+  soldOutNotice = { enabled: false, style: 'illustrated' },
   open, onClose, cart, onUpdateQty, onClear,
   user, authLoading = false, onLoginRequired, onOrderPlaced, savedPincode,
   onDeliveryAddressSaved,
@@ -86,8 +90,10 @@ export default function CartSheet({
   const total      = Math.max(0, subtotal + deliveryFee - discount)
   const totalPaise = Math.round(total * 100)
   const belowMin   = minOrderAmount > 0 && subtotal < minOrderAmount
-  const morningPreorderActive = !storeOpen || outOfStockMode
-  const morningPreorderNote = !storeOpen
+  const morningPreorderActive = !soldOutNotice.enabled && (!storeOpen || outOfStockMode)
+  const morningPreorderNote = soldOutNotice.enabled
+    ? 'Sold-out preorder: deliver tomorrow at 9 AM.'
+    : !storeOpen
     ? 'Store closed night preorder: deliver fresh between 7 AM - 9 AM.'
     : outOfStockMode
       ? 'Out-of-stock preorder: deliver fresh between 7 AM - 9 AM.'
@@ -577,6 +583,7 @@ export default function CartSheet({
                 </div>
               </div>
             )}
+            {soldOutNotice.enabled && <SoldOutNotice style={soldOutNotice.style} />}
             {cart.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-16 gap-3">
                 <span className="text-5xl">🛒</span>

@@ -2,9 +2,12 @@
 
 export const dynamic = 'force-dynamic'
 
+import SoldOutSettings from './SoldOutSettings'
+import { parseSoldOutNotice, SOLD_OUT_DEFAULTS, type SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
 
 type Settings = {
+  sold_out_notice: SoldOutNoticeSettings
   cod_enabled:      boolean
   cashfree_enabled: boolean
   store_open:       boolean
@@ -18,6 +21,7 @@ type Settings = {
 }
 
 const DEFAULTS: Settings = {
+  sold_out_notice: SOLD_OUT_DEFAULTS,
   cod_enabled:      true,
   cashfree_enabled: true,
   store_open:       true,
@@ -40,6 +44,7 @@ export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS)
   const [loading,  setLoading]  = useState(false)
   const [saving,   setSaving]   = useState<string | null>(null)
+  const [saveError, setSaveError] = useState('')
   const [saved,    setSaved]    = useState<string | null>(null)
 
   useEffect(() => {
@@ -73,15 +78,19 @@ export default function AdminSettingsPage() {
   }
 
   async function saveSetting(key: keyof Settings, value: unknown) {
+    setSaveError('')
     setSaving(key)
     try {
-      await fetch('/api/settings', {
+      const response = await fetch('/api/settings', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key, value }),
       })
+      if (!response.ok) throw new Error('Could not save. Please try again; the setting has not changed.')
       setSettings(prev => ({ ...prev, [key]: value }))
       setSaved(key)
       setTimeout(() => setSaved(null), 2000)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not save. Please try again.')
     } finally { setSaving(null) }
   }
 
@@ -112,7 +121,9 @@ export default function AdminSettingsPage() {
         <button onClick={loadSettings} style={S.refreshBtn}>↻ Refresh</button>
       </div>
 
+      {saveError && <p role="alert" style={{ color: '#b91c1c', padding: 12 }}>{saveError}</p>}
       <div style={S.sections}>
+        <SoldOutSettings value={parseSoldOutNotice(settings.sold_out_notice)} saving={saving !== null || loading} onSave={value => saveSetting('sold_out_notice', value)} />
 
         {/* ── Payments ─────────────────────────────── */}
         <Section title="💳 Payments" subtitle="Control which payment methods customers can use">

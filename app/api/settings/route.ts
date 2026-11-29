@@ -1,6 +1,7 @@
 ﻿export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
+import { SOLD_OUT_DEFAULTS } from '@/lib/sold-out'
 import { isAdminRequest } from '@/app/api/admin/login/route'
 
 const SUPA_URL = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') ?? ''
@@ -36,7 +37,7 @@ export async function GET() {
   try {
     const res = await fetch(
       `${SUPA_URL()}/rest/v1/settings?select=key,value`,
-      { headers: srvHeaders() }
+      { headers: srvHeaders(), cache: 'no-store' }
     )
     if (!res.ok) return NextResponse.json(DEFAULTS)
     const rows: { key: string; value: unknown }[] = await res.json()
@@ -54,7 +55,7 @@ export async function GET() {
       settings.store_open = isStoreOpenBySchedule()
     }
 
-    return NextResponse.json(settings)
+    return NextResponse.json(settings, { headers: { 'Cache-Control': 'private, no-store, max-age=0' } })
   } catch {
     return NextResponse.json(DEFAULTS)
   }
@@ -69,6 +70,13 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
   if (!body.key) return NextResponse.json({ error: 'Missing key' }, { status: 400 })
+  if (body.key === 'sold_out_notice') {
+    const value = body.value as Record<string, unknown> | null
+    if (!value || typeof value !== 'object' || typeof value.enabled !== 'boolean' || !['illustrated', 'simple'].includes(String(value.style))) {
+      return NextResponse.json({ error: 'Invalid sold-out notice setting' }, { status: 400 })
+    }
+    body.value = { enabled: value.enabled, style: value.style }
+  }
 
   try {
     // Step 1: try to update existing row — use return=representation so we can
@@ -81,6 +89,7 @@ export async function PATCH(req: NextRequest) {
         body:    JSON.stringify({ value: body.value }),
       }
     )
+    if (!patch.ok) return NextResponse.json({ error: 'Failed to save setting' }, { status: 500 })
     const patchBody = await patch.json().catch(() => [])
     const rowsUpdated = Array.isArray(patchBody) ? patchBody.length : (patch.ok ? 1 : 0)
 
@@ -105,6 +114,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 const DEFAULTS: Record<string, unknown> = {
+  sold_out_notice: SOLD_OUT_DEFAULTS,
   cod_enabled:                 true,
   cashfree_enabled:            true,
   store_open:                  true,

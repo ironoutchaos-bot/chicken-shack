@@ -1,5 +1,7 @@
 'use client'
 
+import SoldOutNotice from '@/components/SoldOutNotice'
+import type { SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
 import { AlertCircle, LogOut, User } from 'lucide-react'
 import { type ProductRow, type CartItem } from '@/lib/supabase-browser'
@@ -70,6 +72,7 @@ const REVIEWS: { name: string; initial: string; grad: string; text: string }[] =
 ]
 
 interface Props {
+  soldOutNotice?: SoldOutNoticeSettings
   user: AuthUser | null
   cart: CartItem[]
   onAddToCart: (item: CartItem) => void
@@ -91,6 +94,7 @@ interface Props {
 }
 
 export default function ShopTab({
+  soldOutNotice = { enabled: false, style: 'illustrated' },
   user, cart, onAddToCart, onUpdateQty, onOpenCart, onLoginRequired, onLogout, onChangeArea,
   cartTotal, cartItemCount, areaName, pincode, storeOpen = true, outOfStock = false, announcement, bannerImages = [], productOrder = [], productUnits = {},
 }: Props) {
@@ -291,6 +295,7 @@ export default function ShopTab({
         </div>
       </div>
 
+      {soldOutNotice.enabled && <div style={{ margin: '16px 12px 0' }}><SoldOutNotice style={soldOutNotice.style} /></div>}
       {/* ══ ANNOUNCEMENT ══ */}
       {announcement && (
         <div style={{ margin: '12px 12px 0', borderRadius: 16, padding: '10px 14px', background: '#f3e8ff', border: `1px solid rgba(147,24,204,.18)`, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -300,7 +305,7 @@ export default function ShopTab({
       )}
 
       {/* ══ OUT OF STOCK BANNER ══ */}
-      {outOfStock && (
+      {outOfStock && !soldOutNotice.enabled && (
         <div style={{ margin: '12px 12px 0', borderRadius: 18, overflow: 'hidden', boxShadow: '0 4px 20px rgba(217,119,6,.18)' }}>
           <div style={{ height: 4, background: 'linear-gradient(90deg,#d97706,#f59e0b,#d97706)' }} />
           <div style={{
@@ -331,7 +336,7 @@ export default function ShopTab({
       )}
 
       {/* ══ STORE CLOSED BANNER ══ */}
-      {!storeOpen && (
+      {!storeOpen && !soldOutNotice.enabled && (
         <div style={{ margin: '12px 12px 0', borderRadius: 18, overflow: 'hidden', boxShadow: '0 5px 18px rgba(31,17,11,.1)' }}>
           <div style={{ height: 4, background: `linear-gradient(90deg,${P},#c44ef5,${P})` }} />
           <div style={{
