@@ -2182,7 +2182,6 @@ export default function Home() {
         </div>
       </nav>
 
-      {soldOutNotice.enabled && <div style={{ maxWidth: 1000, margin: '100px auto 20px', padding: '0 16px' }}><SoldOutNotice style={soldOutNotice.style} /></div>}
       <section id="hero">
         <div className="hero-wave" aria-hidden="true">
           <svg
@@ -2311,6 +2310,7 @@ export default function Home() {
             </div>
           )}
 
+          {soldOutNotice.enabled && <div style={{ marginBottom: 16 }}><SoldOutNotice style={soldOutNotice.style} horizontal /></div>}
           {productsLoading && (
             <div className="menu-grid">
               {[...Array(6)].map((_, i) => (
