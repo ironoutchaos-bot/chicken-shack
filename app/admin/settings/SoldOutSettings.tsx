@@ -14,8 +14,8 @@ export default function SoldOutSettings({ value, saving, onSave }: {
       <p style={{ fontSize: 15, lineHeight: 1.6, color: '#6b5744', margin: '8px 0 18px' }}>Show a sold-out notice while continuing to accept orders for delivery tomorrow at 9 AM.</p>
       <p role="status" style={{ fontSize: 15, fontWeight: 700, color: value.enabled ? '#9a3412' : '#166534' }}>{value.enabled ? 'Preorders open — tomorrow at 9 AM' : 'Sold-out notice off — normal ordering available'}</p>
       <div role="group" aria-label="Sold-out notice appearance" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '18px 0' }}>
-        {(['illustrated', 'simple'] as const).map(style => (
-          <button key={style} type="button" aria-pressed={value.style === style} disabled={saving} onClick={() => onSave({ ...value, style })} style={{ padding: '12px 18px', borderRadius: 10, border: '1px solid #4c0381', background: value.style === style ? '#4c0381' : '#fff', color: value.style === style ? '#fff' : '#4c0381', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>{style === 'illustrated' ? 'Illustrated notice' : 'Simple banner'}</button>
+        {(['simple', 'illustrated'] as const).map(style => (
+          <button key={style} type="button" aria-pressed={value.style === style} disabled={saving} onClick={() => onSave({ ...value, style })} style={{ padding: '12px 18px', borderRadius: 10, border: '1px solid #4c0381', background: value.style === style ? '#4c0381' : '#fff', color: value.style === style ? '#fff' : '#4c0381', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>{style === 'illustrated' ? 'Large illustrated notice' : 'Compact illustrated banner'}</button>
         ))}
       </div>
       <p style={{ fontSize: 14, fontWeight: 700, color: '#6b397f', marginBottom: 10 }}>Customer preview</p>

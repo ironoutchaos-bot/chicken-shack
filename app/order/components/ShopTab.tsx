@@ -94,7 +94,7 @@ interface Props {
 }
 
 export default function ShopTab({
-  soldOutNotice = { enabled: false, style: 'illustrated' },
+  soldOutNotice = { enabled: false, style: 'simple' },
   user, cart, onAddToCart, onUpdateQty, onOpenCart, onLoginRequired, onLogout, onChangeArea,
   cartTotal, cartItemCount, areaName, pincode, storeOpen = true, outOfStock = false, announcement, bannerImages = [], productOrder = [], productUnits = {},
 }: Props) {

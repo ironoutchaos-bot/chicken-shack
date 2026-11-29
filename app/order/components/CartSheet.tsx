@@ -49,7 +49,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, msg: string): Promise<T
 }
 
 export default function CartSheet({
-  soldOutNotice = { enabled: false, style: 'illustrated' },
+  soldOutNotice = { enabled: false, style: 'simple' },
   open, onClose, cart, onUpdateQty, onClear,
   user, authLoading = false, onLoginRequired, onOrderPlaced, savedPincode,
   onDeliveryAddressSaved,
