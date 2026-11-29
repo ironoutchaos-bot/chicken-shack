@@ -36,7 +36,9 @@ function isStoreOpenBySchedule(): boolean {
 export async function GET() {
   try {
     const res = await fetch(
-      `${SUPA_URL()}/rest/v1/settings?select=key,value`,
+      // Filter private analytics before PostgREST's row limit so live store
+      // settings (including the sold-out notice) cannot be crowded out.
+      `${SUPA_URL()}/rest/v1/settings?select=key,value&key=not.like.analytics_*&key=not.in.(shop_device_ids,shop_device_ids_today)`,
       { headers: srvHeaders(), cache: 'no-store' }
     )
     if (!res.ok) return NextResponse.json(DEFAULTS)

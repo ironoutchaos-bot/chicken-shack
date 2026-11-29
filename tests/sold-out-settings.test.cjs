@@ -64,3 +64,19 @@ test('first save inserts a missing setting and subsequent reads expose saved app
   assert.match(response.headers.get('Cache-Control'), /no-store/)
   assert.deepEqual(calls, ['PATCH', 'POST', 'GET'])
 })
+
+test('analytics cannot crowd the website notice out of the 1000-row settings response', async () => {
+  const api = load('app/api/settings/route.ts', {
+    '@/lib/sold-out': noticeSettings(), 'next/server': { NextResponse: Response },
+    '@/app/api/admin/login/route': { isAdminRequest: () => false },
+  }, { fetch: async url => {
+    const filtered = url.includes('key=not.like.analytics_*')
+      && url.includes('key=not.in.(shop_device_ids,shop_device_ids_today)')
+    return Response.json(filtered
+      ? [{ key: 'sold_out_notice', value: { enabled: true, style: 'simple' } }]
+      : Array.from({ length: 1000 }, (_, i) => ({ key: `analytics_day_${i}`, value: {} })))
+  } })
+  const settings = await (await api.GET()).json()
+  assert.equal(settings.sold_out_notice.enabled, true)
+  assert.equal(Object.keys(settings).some(key => key.startsWith('analytics_')), false)
+})
