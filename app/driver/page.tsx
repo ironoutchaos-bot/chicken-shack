@@ -495,7 +495,6 @@ export default function DriverPage() {
     return (
       <div style={S.shell}>
         <div style={S.splash}>
-          <div style={S.splashIcon}>🐔</div>
           <p style={S.splashBrand}>B&apos;luru Fresh</p>
           <div style={S.spinner} />
         </div>
@@ -1153,7 +1152,6 @@ const S: Record<string, React.CSSProperties> = {
     justifyContent: 'center',
     gap: 16,
   },
-  splashIcon:  { fontSize: '3.5rem' },
   splashBrand: { fontSize: '1.5rem', fontWeight: 700, color: '#e8e8ed', margin: 0, letterSpacing: '-0.03em' },
   spinner: {
     width: 28, height: 28,
