@@ -12,7 +12,7 @@ $$;
 
 select cron.schedule('bluru-order-recovery', '* * * * *', $job$
   select net.http_get(
-    url := 'https://blurufresh.com/api/cron/mobile-push',
+    url := 'https://www.blurufresh.com/api/cron/mobile-push',
     headers := jsonb_build_object('Authorization', 'Bearer ' || decrypted_secret),
     timeout_milliseconds := 55000
   )
