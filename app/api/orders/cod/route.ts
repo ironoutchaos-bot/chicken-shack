@@ -1,3 +1,4 @@
+import { confirmCashfreePayment, ConfirmationError } from '@/lib/cashfree-confirmation'
 export const dynamic = 'force-dynamic'
 
 /**
@@ -21,7 +22,6 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { getIronSession } from 'iron-session'
 import { cookies } from 'next/headers'
 import { sessionOptions, type SessionData } from '@/lib/session'
-import { type Coupon } from '@/app/api/coupons/route'
 import { calculateCouponDiscount, type CouponCartItem } from '@/lib/coupon-discount'
 import { couponUnavailableMessage, loadCoupon, loadCouponDeliveryFee, loadCouponUsage } from '@/lib/coupon-settings'
 import { validateBogoPrices } from '@/lib/coupon-catalog'
@@ -369,148 +369,23 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  // Require authenticated session — prevents anonymous payment status manipulation
   const session = await getIronSession<SessionData>(await cookies(), sessionOptions)
-  if (!session.userId) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!session.userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const body = await req.json().catch(() => null)
+  if (typeof body?.cashfree_order_id !== 'string' || body.payment_status !== 'paid') {
+    return NextResponse.json({ error: 'Invalid payment confirmation request' }, { status: 400 })
   }
-
-  let body: Record<string, unknown>
-  try { body = await req.json() } catch {
-    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
-  }
-
-  const { cashfree_order_id, payment_status } = body
-  if (!cashfree_order_id || !payment_status) {
-    return NextResponse.json({ error: 'Missing cashfree_order_id or payment_status' }, { status: 400 })
-  }
-
-  let previousOrder: {
-    id?: string
-    customer_name?: string | null
-    payment_status?: string | null
-    order_status?: string | null
-    coupon_code?: string | null
-    customer_phone?: string | null
-  } | null = null
-
   try {
-    const existing = await fetch(
-      `${SUPA_URL()}/rest/v1/orders?razorpay_order_id=eq.${encodeURIComponent(cashfree_order_id as string)}&select=id,payment_status,order_status,coupon_code,customer_phone,customer_name&limit=1`,
-      { headers: srvHeaders() }
-    )
-    if (existing.ok) {
-      const rows = await existing.json()
-      previousOrder = rows?.[0] ?? null
+    const { order } = await confirmCashfreePayment({ cashfreeId: body.cashfree_order_id, userId: session.userId })
+    const { id, driver_id, order_status, total_amount, items, coupon_code, razorpay_order_id, delivery_address } = order
+    return NextResponse.json({ ok: true, order: {
+      id, driver_id, order_status, total_amount, items, coupon_code, razorpay_order_id, delivery_address,
+    } })
+  } catch (error) {
+    if (error instanceof ConfirmationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
     }
-  } catch { /* best-effort; update below will still decide the final result */ }
-
-  // When marking as paid, verify with Cashfree server-side first
-  if (payment_status === 'paid') {
-    const APP_ID = process.env.CASHFREE_APP_ID
-    const SECRET = process.env.CASHFREE_SECRET_KEY
-    if (APP_ID && SECRET) {
-      try {
-        const cfRes = await fetch(`https://api.cashfree.com/pg/orders/${cashfree_order_id}`, {
-          headers: { 'x-api-version': '2023-08-01', 'x-client-id': APP_ID, 'x-client-secret': SECRET },
-        })
-        if (cfRes.ok) {
-          const cfData = await cfRes.json()
-          if (cfData.order_status !== 'PAID') {
-            return NextResponse.json({ error: 'Payment not confirmed by Cashfree' }, { status: 400 })
-          }
-        }
-      } catch { /* If Cashfree is unreachable, proceed — webhook is the safety net */ }
-    }
-  }
-
-  try {
-    const res = await fetch(
-      `${SUPA_URL()}/rest/v1/orders?razorpay_order_id=eq.${encodeURIComponent(cashfree_order_id as string)}`,
-      {
-        method:  'PATCH',
-        headers: srvHeaders({ 'Prefer': 'return=minimal' }),
-        body:    JSON.stringify({
-          payment_status,
-          updated_at:   new Date().toISOString(),
-        }),
-      }
-    )
-
-    if (!res.ok) {
-      const err = await res.text()
-      console.error('[orders/cod PATCH] Supabase error:', err)
-      return NextResponse.json({ error: 'Update failed', detail: err }, { status: 500 })
-    }
-
-    if (
-      payment_status === 'paid' &&
-      previousOrder?.coupon_code &&
-      previousOrder.payment_status !== 'paid'
-    ) {
-      try {
-        const sRes = await fetch(
-          `${SUPA_URL()}/rest/v1/settings?select=key,value`,
-          { headers: srvHeaders() }
-        )
-        if (sRes.ok) {
-          const rows: { key: string; value: unknown }[] = await sRes.json()
-          const settings = Object.fromEntries(rows.map(r => [r.key, r.value]))
-          const couponsRaw = settings.coupons
-          const coupons: Coupon[] = Array.isArray(couponsRaw) ? couponsRaw as Coupon[] : []
-          const coupon = coupons.find(c => c.code === previousOrder?.coupon_code)
-          if (coupon && coupon.max_uses_per_phone > 0) {
-            const tracker = (settings.coupon_usage_tracker ?? {}) as Record<string, number>
-            const tKey = `${coupon.code}:__total`
-            await saveSettingKey('coupon_usage_tracker', { ...tracker, [tKey]: Number(tracker[tKey] ?? 0) + 1 })
-          }
-        }
-      } catch { /* coupon tracking should never block a confirmed paid order */ }
-    }
-
-    let confirmedOrder: {
-      id?: string
-      driver_id?: string | null
-      order_status?: string | null
-      total_amount?: number | null
-      items?: unknown
-      coupon_code?: string | null
-      razorpay_order_id?: string | null
-      delivery_address?: unknown
-    } | null = null
-
-    // Fetch the updated order to check if DB trigger auto-assigned a driver
-    try {
-      const updated = await fetch(
-        `${SUPA_URL()}/rest/v1/orders?razorpay_order_id=eq.${encodeURIComponent(cashfree_order_id as string)}&select=id,driver_id,order_status,total_amount,items,coupon_code,razorpay_order_id,delivery_address`,
-        { headers: srvHeaders() }
-      )
-      if (updated.ok) {
-        const rows = await updated.json()
-        const order = rows?.[0]
-        confirmedOrder = order ?? null
-        // Online payment just confirmed → the order is now live. Alert all drivers.
-        if (order?.id && order.order_status !== 'delivered' && order.order_status !== 'cancelled') {
-          after(async () => { await notifyAllDrivers(order.id).catch(error => console.error('[driver alert]', error)) })
-        }
-      }
-    } catch { /* notification is best-effort */ }
-
-    if (payment_status === 'paid' && previousOrder?.customer_phone) {
-      await sendOrderConfirmationOnce({
-        phone: previousOrder.customer_phone,
-        name: previousOrder.customer_name || 'Customer',
-        orderId: (confirmedOrder?.id ?? previousOrder.id) as string,
-        itemsText: summarizeItems(confirmedOrder?.items),
-        total: confirmedOrder?.total_amount ?? 0,
-        paymentMode: 'PREPAID',
-        address: confirmedOrder?.delivery_address,
-      })
-    }
-
-    return NextResponse.json({ ok: true, order: confirmedOrder })
-  } catch (err) {
-    console.error('[orders/cod PATCH] Unexpected error:', err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    console.error('[orders/cod PATCH] Unexpected payment verification error', error)
+    return NextResponse.json({ error: 'Payment verification temporarily unavailable' }, { status: 503 })
   }
 }

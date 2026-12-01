@@ -1,5 +1,5 @@
 import webpush from 'web-push'
-import { scheduleMobilePush, scheduleNewOrderPush } from './mobile-push'
+import { scheduleMobilePush, enqueueNewOrderPush } from './mobile-push'
 
 webpush.setVapidDetails(
   process.env.VAPID_EMAIL    ?? 'mailto:thechickenshack00@gmail.com',
@@ -75,7 +75,17 @@ export async function notifyDriverAssignment(driverId: string, orderId: string) 
 export type DriverNotifyResult = { total: number; sent: number; failed: number; removed: number }
 
 export async function notifyAllDrivers(orderId: string, test = false, device?: { driverId: string; endpoint: string }): Promise<DriverNotifyResult> {
-  if (!test && !device) scheduleNewOrderPush(orderId)
+  const mobile = !test && !device
+    ? enqueueNewOrderPush(orderId).catch(error => console.error('[mobile push queue]', error))
+    : Promise.resolve()
+  try {
+    return await sendDriverWebPush(orderId, test, device)
+  } finally {
+    await mobile
+  }
+}
+
+async function sendDriverWebPush(orderId: string, test: boolean, device?: { driverId: string; endpoint: string }) {
   const short = orderId.slice(0, 8).toUpperCase()
   const result: DriverNotifyResult = { total: 0, sent: 0, failed: 0, removed: 0 }
 

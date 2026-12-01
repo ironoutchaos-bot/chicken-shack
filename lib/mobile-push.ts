@@ -120,19 +120,29 @@ export function scheduleMobilePush(input: MobilePushInput) {
   }
 }
 export async function drainMobilePush(limit = 10) {
-  if (!configured()) return { configured: false, accepted: 0, failed: 0 }
+  if (!configured()) return { configured: false, accepted: 0, failed: 0, skipped: 0 }
   const jobs = await db<PushJob[]>('rpc/claim_mobile_push_jobs', {
     method: 'POST',
     body: JSON.stringify({ p_limit: limit }),
   })
   const deadline = Date.now() + 30000
   let accepted = 0,
-    failed = 0
+    failed = 0,
+    skipped = 0
   for (const job of jobs) {
     try {
       if (Date.now() >= deadline) throw new Error('mobile-push-worker-budget')
       let recipients = job.recipient_id ? [job.recipient_id] : []
       if (job.role === 'driver') {
+        const [order] = await db<{ order_status: string; payment_status: string }[]>(
+          `orders?id=eq.${encodeURIComponent(job.order_id)}&select=order_status,payment_status&limit=1`
+        )
+        if (!order || !['cod', 'paid'].includes(order.payment_status)
+            || ['cancelled', 'delivered'].includes(order.order_status)) {
+          await closeJob(job.id, 'order-no-longer-actionable')
+          skipped++
+          continue
+        }
         const drivers = await db<{ id: string }[]>(
           `drivers?select=id&is_active=eq.true${
             job.recipient_id
@@ -143,7 +153,9 @@ export async function drainMobilePush(limit = 10) {
         recipients = drivers.map((driver) => driver.id)
       }
       if (!recipients.length) {
-        await complete(job.id)
+        if (job.role === 'driver') throw new Error('no-active-driver')
+        await closeJob(job.id, 'no-active-recipient')
+        skipped++
         continue
       }
       const devices = await db<Device[]>(
@@ -155,13 +167,20 @@ export async function drainMobilePush(limit = 10) {
         `mobile_push_receipts?event_id=eq.${job.id}&select=token_hash`
       )
       const seen = new Set(receipts.map((receipt) => receipt.token_hash))
+      if (!devices.length) {
+        if (!seen.size && job.role === 'driver') throw new Error('no-registered-driver-device')
+        await closeJob(job.id, seen.size ? null : 'no-registered-device')
+        if (!seen.size) skipped++
+        continue
+      }
+      let hasReceipt = seen.size > 0
       const account = JSON.parse(
         process.env.FIREBASE_SERVICE_ACCOUNT_JSON!
       ) as { project_id: string }
       // Bound concurrency to keep provider/worker load predictable.
       for (let offset = 0; offset < devices.length; offset += 8) {
         if (Date.now() >= deadline) throw new Error('mobile-push-worker-budget')
-        await Promise.all(
+        const results = await Promise.allSettled(
           devices.slice(offset, offset + 8).map(async (device) => {
             const hash = createHash('sha256').update(device.token).digest('hex')
             if (seen.has(hash)) return
@@ -230,10 +249,15 @@ export async function drainMobilePush(limit = 10) {
               body: JSON.stringify({ event_id: job.id, token_hash: hash }),
             })
             accepted++
+            hasReceipt = true
           })
         )
+        const rejection = results.find(result => result.status === 'rejected')
+        if (rejection) throw rejection.reason
       }
-      await complete(job.id)
+      if (!hasReceipt && job.role === 'driver') throw new Error('no-valid-driver-device')
+      await closeJob(job.id, hasReceipt ? null : 'no-valid-device')
+      if (!hasReceipt) skipped++
     } catch (error) {
       failed++
       const budget =
@@ -254,88 +278,75 @@ export async function drainMobilePush(limit = 10) {
       }).catch(() => {})
     }
   }
-  return { configured: true, accepted, failed }
+  return { configured: true, accepted, failed, skipped }
 }
-async function complete(id: string) {
+async function closeJob(id: string, outcome: string | null = null) {
   await db(`mobile_push_outbox?id=eq.${id}`, {
     method: 'PATCH',
     headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({
-      delivered_at: new Date().toISOString(),
+      ...(outcome ? { attempts: 8 } : { delivered_at: new Date().toISOString() }),
       lease_until: null,
-      last_error: null,
+      last_error: outcome,
     }),
   })
 }
-export function scheduleNewOrderPush(orderId: string) {
+export async function enqueueNewOrderPush(orderId: string) {
   if (!configured()) return
-  try {
-    after(async () => {
-      try {
-        const rows = await db<
-          {
-            user_id?: string
-            driver_id?: string
-            payment_status: string
-            order_status: string
-          }[]
-        >(
-          `orders?id=eq.${encodeURIComponent(
-            orderId
-          )}&select=user_id,driver_id,payment_status,order_status`
-        )
-        const order = rows[0]
-        if (
-          !order ||
-          !['cod', 'paid'].includes(order.payment_status) ||
-          ['delivered', 'cancelled'].includes(order.order_status)
-        )
-          return
-        const inputs: MobilePushInput[] = [
-          {
-            event_key: order.driver_id
-              ? `order:${orderId}:assigned:${order.driver_id}`
-              : `order:${orderId}:available`,
-            role: 'driver',
-            recipient_id: order.driver_id ?? null,
-            order_id: orderId,
-            kind: 'driver_dispatch',
-            title: order.driver_id
-              ? 'New delivery assigned'
-              : 'New fresh order',
-            body: 'Open your delivery desk to review the order.',
-          },
-        ]
-        if (order.user_id)
-          inputs.push({
-            event_key: `order:${orderId}:placed:${order.user_id}`,
-            role: 'customer',
-            recipient_id: order.user_id,
-            order_id: orderId,
-            kind: 'order_status',
-            title: 'Order received',
-            body: 'Your order is confirmed. We’re getting it ready.',
-          })
-        for (const input of inputs)
-          await db('mobile_push_outbox?on_conflict=event_key', {
-            method: 'POST',
-            headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
-            body: JSON.stringify({
-              ...input,
-              expires_at: new Date(
-                Date.now() + (input.role === 'driver' ? 600 : 86400) * 1000
-              ).toISOString(),
-            }),
-          })
-        await drainMobilePush(5)
-      } catch (error) {
-        console.error(
-          '[mobile push queue]',
-          error instanceof Error ? error.message : 'failed'
-        )
-      }
+  const rows = await db<
+    {
+      user_id?: string
+      driver_id?: string
+      payment_status: string
+      order_status: string
+    }[]
+  >(
+    `orders?id=eq.${encodeURIComponent(
+      orderId
+    )}&select=user_id,driver_id,payment_status,order_status`
+  )
+  const order = rows[0]
+  if (
+    !order ||
+    !['cod', 'paid'].includes(order.payment_status) ||
+    ['delivered', 'cancelled'].includes(order.order_status)
+  )
+    return
+  const inputs: MobilePushInput[] = [
+    {
+      event_key: order.driver_id
+        ? `order:${orderId}:assigned:${order.driver_id}`
+        : `order:${orderId}:available`,
+      role: 'driver',
+      recipient_id: order.driver_id ?? null,
+      order_id: orderId,
+      kind: 'driver_dispatch',
+      title: order.driver_id
+        ? 'New delivery assigned'
+        : 'New fresh order',
+      body: 'Open your delivery desk to review the order.',
+    },
+  ]
+  if (order.user_id)
+    inputs.push({
+      event_key: `order:${orderId}:placed:${order.user_id}`,
+      role: 'customer',
+      recipient_id: order.user_id,
+      order_id: orderId,
+      kind: 'order_status',
+      title: 'Order received',
+      body: 'Your order is confirmed. We’re getting it ready.',
     })
-  } catch {
-    console.error('[mobile push] scheduling unavailable; web flow continues')
-  }
+  for (const input of inputs)
+    await db('mobile_push_outbox?on_conflict=event_key', {
+      method: 'POST',
+      headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      body: JSON.stringify({
+        ...input,
+        expires_at: new Date(
+          Date.now() + (input.role === 'driver' ? 600 : 86400) * 1000
+        ).toISOString(),
+      }),
+    })
+  await drainMobilePush(5)
 }

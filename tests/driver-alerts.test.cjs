@@ -15,7 +15,7 @@ function fixture(sendNotification) {
   vm.runInNewContext(code, {
     module, exports: module.exports, console, process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'https://test.invalid' } },
     require: name => name === './mobile-push'
-      ? { scheduleMobilePush() {}, scheduleNewOrderPush: id => mobileOrders.push(id) }
+      ? { scheduleMobilePush() {}, enqueueNewOrderPush: async id => mobileOrders.push(id) }
       : { setVapidDetails() {}, sendNotification },
     fetch: async (url, options) => { requests.push({ url, options }); return { ok: true, json: async () => [{ endpoint: 'https://push.invalid/device', p256dh: 'test', auth: 'test' }] } },
   })
