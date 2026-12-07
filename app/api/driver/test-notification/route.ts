@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyDriverToken } from '@/app/api/driver/login/route'
+import { verifyDriverToken } from '@/lib/driver-session'
 import { notifyAllDrivers } from '@/lib/push-notify'
 
 export async function POST(req: NextRequest) {

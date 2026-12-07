@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { after, NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { isAdminRequest } from '@/lib/admin-session'
 import { notifyUserOrderStatus, notifyDriverAssignment } from '@/lib/push-notify'
 
 const SUPA_URL = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') ?? ''

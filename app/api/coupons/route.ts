@@ -1,7 +1,8 @@
 ﻿export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { referralCodePattern } from '@/lib/web-commerce'
+import { isAdminRequest } from '@/lib/admin-session'
 
 export type Coupon = {
   id:                 string   // uuid generated client-side
@@ -79,6 +80,9 @@ export async function POST(req: NextRequest) {
   try { body = await req.json() } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
   }
+  if (typeof body.code === 'string' && referralCodePattern.test(body.code.trim().toUpperCase())) {
+    return NextResponse.json({ error: 'This code format is reserved for referrals' }, { status: 400 })
+  }
   if (!body.code?.trim()) return NextResponse.json({ error: 'Code is required' }, { status: 400 })
   if (body.discount_type && !['percent', 'fixed', 'bogo'].includes(body.discount_type)) return NextResponse.json({ error: 'Invalid discount type' }, { status: 400 })
   if (body.applies_to === 'specific' && !body.product_ids?.length) return NextResponse.json({ error: 'Select at least one product' }, { status: 400 })
@@ -112,6 +116,9 @@ export async function PATCH(req: NextRequest) {
   let body: Partial<Coupon> & { id: string }
   try { body = await req.json() } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+  if (typeof body.code === 'string' && referralCodePattern.test(body.code.trim().toUpperCase())) {
+    return NextResponse.json({ error: 'This code format is reserved for referrals' }, { status: 400 })
   }
   if (!body.id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
 

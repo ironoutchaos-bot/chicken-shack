@@ -15,7 +15,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Not configured' }, { status: 503 })
   }
 
-  const cfRes = await fetch(`https://api.cashfree.com/pg/orders/${order_id}`, {
+  const cashfreeBase = process.env.CASHFREE_ENV === 'sandbox' ? 'https://sandbox.cashfree.com' : 'https://api.cashfree.com'
+  const cfRes = await fetch(`${cashfreeBase}/pg/orders/${encodeURIComponent(order_id)}`, {
     headers: {
       'x-api-version':   '2023-08-01',
       'x-client-id':     APP_ID,

@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
  * so it cannot be forged by copying an ID from an API response.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { createHash, createHmac, timingSafeEqual } from 'crypto'
+import { hashPassword, signDriverToken } from '@/lib/driver-session'
 
 const SUPA_URL = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') ?? ''
 const SUPA_SRV = () => process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''
@@ -17,34 +17,6 @@ function srvHeaders() {
     'Authorization': `Bearer ${SUPA_SRV()}`,
     'Content-Type':  'application/json',
   }
-}
-
-/** SHA-256 hash of the password for storage/comparison. */
-export function hashPassword(password: string): string {
-  return createHash('sha256').update(password).digest('hex')
-}
-
-/**
- * Signs the driver UUID with HMAC-SHA256 to produce an unforgeable token.
- * The token is what gets stored in the cookie — not the raw UUID.
- */
-function signDriverToken(driverId: string): string {
-  const secret = process.env.SESSION_SECRET ?? 'driver-token-secret'
-  return `${driverId}.${createHmac('sha256', secret).update(driverId).digest('hex')}`
-}
-
-/** Verifies and extracts the driver UUID from a signed token. Returns null if invalid. */
-export function verifyDriverToken(token: string): string | null {
-  const dot = token.lastIndexOf('.')
-  if (dot === -1) return null
-  const driverId  = token.slice(0, dot)
-  const expected  = signDriverToken(driverId)
-  try {
-    if (!timingSafeEqual(Buffer.from(token), Buffer.from(expected))) return null
-  } catch {
-    return null
-  }
-  return driverId
 }
 
 // POST /api/driver/login

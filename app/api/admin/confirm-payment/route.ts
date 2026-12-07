@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { isAdminRequest } from '@/lib/admin-session'
 import { confirmCashfreePayment, ConfirmationError } from '@/lib/cashfree-confirmation'
 
 export const dynamic = 'force-dynamic'

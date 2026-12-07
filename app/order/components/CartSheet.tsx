@@ -5,6 +5,7 @@ import type { SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
 import { X, Minus, Plus, Trash2, ShoppingBag, Loader2, ShieldCheck, Banknote, AlertTriangle, RotateCcw, Tag, CheckCircle2 } from 'lucide-react'
 import { type CartItem } from '@/lib/supabase-browser'
+import { formatPaise, type CommerceAccount, type WebAddon } from '@/lib/web-commerce-types'
 import { type AuthUser } from '@/lib/auth-types'
 import type { DeliveryAddress } from './AddressSheet'
 import AddressSheet from './AddressSheetV2'
@@ -69,6 +70,58 @@ export default function CartSheet({
   const [unitMap,        setUnitMap]        = useState<Record<string, string>>({})
   const [lastAddr,       setLastAddr]       = useState<DeliveryAddress | null>(null)
 
+  const [commerceEnabled, setCommerceEnabled] = useState(false)
+  const [addons, setAddons] = useState<WebAddon[]>([])
+  const [selectedAddons, setSelectedAddons] = useState<Record<string, number>>({})
+  const [account, setAccount] = useState<CommerceAccount | null>(null)
+  const [walletSelected, setWalletSelected] = useState(false)
+  const [commerceError, setCommerceError] = useState('')
+  const [refreshingWallet, setRefreshingWallet] = useState(false)
+  const orderAttempt = useRef<{ key: string; requestId: string; payment?: { order_id: string; payment_session_id: string } }>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const controller = new AbortController()
+    fetch('/api/web-commerce', { signal: controller.signal })
+      .then(response => response.json())
+      .then(data => {
+        setCommerceEnabled(data.enabled === true)
+        if (data.enabled) {
+          setAddons(data.addons)
+          setSelectedAddons(current => Object.fromEntries(
+            (data.addons as WebAddon[]).filter(addon => current[addon.id] > 0)
+              .map(addon => [addon.id, Math.min(current[addon.id], addon.max_quantity)]),
+          ))
+          setAccount(data.account)
+        } else {
+          setAddons([])
+          setSelectedAddons({})
+          setAccount(null)
+          setWalletSelected(false)
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [open, user?.id])
+
+  async function refreshWallet() {
+    setRefreshingWallet(true)
+    setCommerceError('')
+    try {
+      const response = await fetch('/api/web-commerce', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'refresh' }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setAccount(data.account)
+    } catch {
+      setCommerceError('Could not refresh the wallet. Try again shortly.')
+    } finally {
+      setRefreshingWallet(false)
+    }
+  }
+
   // Coupon state
   const [couponInput,    setCouponInput]    = useState('')
   const [hasAppliedCoupon, setCouponApplied] = useState(false)
@@ -86,8 +139,15 @@ export default function CartSheet({
   const couponApplied = hasAppliedCoupon && couponCartKey === cartKey
 
   const subtotal   = cart.reduce((s, c) => s + c.pricePerKg * c.quantity, 0)
-  const discount   = couponApplied ? couponDiscount : 0
-  const total      = Math.max(0, subtotal + deliveryFee - discount)
+  const referralApplied = commerceEnabled && couponApplied && /^BFREF-[A-F0-9]{12}$/.test(couponInput.trim())
+  const addonsPaise = addons.reduce((sum, addon) => sum + addon.price_paise * (selectedAddons[addon.id] ?? 0), 0)
+  const discount = couponApplied
+    ? referralApplied ? Math.min(couponDiscount, subtotal, Math.max(0, subtotal + deliveryFee + addonsPaise / 100 - 1)) : couponDiscount
+    : 0
+  const beforeWalletPaise = Math.max(0, Math.round((subtotal + deliveryFee - discount) * 100) + addonsPaise)
+  const availableWalletPaise = account?.balancePaise ?? 0
+  const walletPaise = walletSelected ? Math.min(availableWalletPaise, Math.max(0, beforeWalletPaise - 100)) : 0
+  const total = (beforeWalletPaise - walletPaise) / 100
   const totalPaise = Math.round(total * 100)
   const belowMin   = minOrderAmount > 0 && subtotal < minOrderAmount
   const morningPreorderActive = !soldOutNotice.enabled && (!storeOpen || outOfStockMode)
@@ -214,7 +274,27 @@ export default function CartSheet({
 
   const [couponChecking, setCouponChecking] = useState(false)
 
+  function getOrderAttempt(mode: CheckoutMode, address: DeliveryAddress) {
+    const key = JSON.stringify([user?.id, mode, address, cartKey, totalPaise, selectedAddons, referralApplied, walletPaise, couponInput])
+    if (orderAttempt.current?.key !== key) orderAttempt.current = { key, requestId: crypto.randomUUID() }
+    return orderAttempt.current
+  }
+
+  function getWebBenefits(requestId: string) {
+    if (!referralApplied && !walletPaise && !Object.keys(selectedAddons).length) return undefined
+    return {
+      requestId, addons: selectedAddons, useWallet: walletPaise > 0,
+      referralCode: referralApplied ? couponInput.trim().toUpperCase() : undefined,
+    }
+  }
+
   async function validateCoupon(code: string) {
+    if (commerceEnabled && /^BFREF-[A-F0-9]{12}$/.test(code)) {
+      const response = await fetch('/api/web-commerce', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+      })
+      return response.json()
+    }
     const res = await fetch('/api/coupon/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -236,7 +316,7 @@ export default function CartSheet({
     if (couponChecking || loading) return
     setCouponError('')
     const entered = couponInput.trim().toUpperCase()
-    if (!entered) { setCouponError('Please enter a coupon code'); return }
+    if (!entered) { setCouponError(commerceEnabled ? 'Enter a coupon or referral code' : 'Please enter a coupon code'); return }
     setCouponChecking(true)
     const requestedCartKey = cartKey
     try {
@@ -270,6 +350,13 @@ export default function CartSheet({
     setCouponError('')
   }
 
+  function clearCart() {
+    setSelectedAddons({})
+    setWalletSelected(false)
+    orderAttempt.current = null
+    onClear()
+  }
+
   function handleRetry() {
     setError('')
     if (lastAddr) {
@@ -297,7 +384,8 @@ export default function CartSheet({
     setPayStep('Creating order…')
 
     try {
-      if (couponApplied) {
+      const attempt = getOrderAttempt('cashfree', deliveryAddress)
+      if (couponApplied && !attempt.payment) {
         setPayStep('Checking coupon…')
         const data = await validateCoupon(couponInput.trim().toUpperCase())
         if (currentCartKey.current !== cartKey) {
@@ -323,27 +411,31 @@ export default function CartSheet({
       const baseUrl   = typeof window !== 'undefined' ? window.location.origin : 'https://blurufresh.com'
       const returnUrl = `${baseUrl}/thank-you?cashfree_order_id={order_id}`
 
-      const orderRes = await fetch('/api/cashfree/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount_inr:     total,
-          customer_id:    user!.id,
-          customer_name:  user!.name ?? 'Customer',
-          customer_email: `${user!.id}@blurufresh.com`,
-          customer_phone: deliveryAddress.customerPhone || user!.phone || '9999999999',
-          return_url:     returnUrl,
-        }),
-      })
+      if (!attempt.payment) {
+        const orderRes = await fetch('/api/cashfree/create-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amount_inr:     total,
+            customer_id:    user!.id,
+            customer_name:  user!.name ?? 'Customer',
+            customer_email: `${user!.id}@blurufresh.com`,
+            customer_phone: deliveryAddress.customerPhone || user!.phone || '9999999999',
+            return_url:     returnUrl,
+          }),
+        })
 
 
-      if (!orderRes.ok) {
-        const errJson = await orderRes.json().catch(() => ({ error: orderRes.status }))
-        throw new Error(`Order failed: ${errJson.detail ?? errJson.error ?? orderRes.status}`)
+        if (!orderRes.ok) {
+          const errJson = await orderRes.json().catch(() => ({ error: orderRes.status }))
+          throw new Error(`Order failed: ${errJson.detail ?? errJson.error ?? orderRes.status}`)
+        }
+
+        const payment = await orderRes.json()
+        if (!payment.payment_session_id || !payment.order_id) throw new Error('No payment session returned')
+        attempt.payment = payment
       }
-
-      const { order_id, payment_session_id } = await orderRes.json()
-      if (!payment_session_id || !order_id) throw new Error('No payment session returned')
+      const { order_id, payment_session_id } = attempt.payment!
 
       // Save order to DB with pending status BEFORE redirecting.
       // This ensures the webhook can find and mark it as paid even if the user
@@ -364,7 +456,8 @@ export default function CartSheet({
             notes:             morningPreorderNote,
             customer_phone:    deliveryAddress.customerPhone || null,
             customer_name:     deliveryAddress.customerName  || null,
-            coupon_code:       couponApplied ? couponInput.trim().toUpperCase() : null,
+            coupon_code:       couponApplied && !referralApplied ? couponInput.trim().toUpperCase() : null,
+            web_benefits:      getWebBenefits(attempt.requestId),
             coupon_discount:   couponApplied ? couponDiscount : 0,
             analytics_device_id: getAnalyticsDeviceId(),
           }),
@@ -374,7 +467,10 @@ export default function CartSheet({
       )
       const dbData = await dbRes.json().catch(() => ({}))
       if (!dbRes.ok) {
-        if (dbRes.status === 409) setLastAddr(null)
+        if (dbRes.status === 409) {
+          setLastAddr(null)
+          orderAttempt.current = null
+        }
         throw new Error(dbData.error ?? `Failed to save order (${dbRes.status})`)
       }
       const realOrderId = dbData.id
@@ -396,7 +492,7 @@ export default function CartSheet({
       setPayStep('Redirecting to payment…')
       // Use Cashfree SDK to redirect — ensures session state is set up correctly
       const { load } = await import('@cashfreepayments/cashfree-js')
-      const cashfree = await load({ mode: 'production' })
+      const cashfree = await load({ mode: process.env.NEXT_PUBLIC_CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production' })
       await cashfree.checkout({
         paymentSessionId: payment_session_id,
         redirectTarget: '_self',
@@ -416,6 +512,7 @@ export default function CartSheet({
     setLoading(true)
     const slowTimer = startSlowTimer()
     try {
+      const attempt = getOrderAttempt('cod', deliveryAddress)
       // Route through the server-side API so we use the service-role key.
       // This is faster (bypasses RLS round-trip) and lets us set a hard
       // 25-second timeout so the UI never gets permanently stuck on cold starts.
@@ -433,7 +530,8 @@ export default function CartSheet({
             notes:            morningPreorderNote,
             customer_phone:   deliveryAddress.customerPhone || null,
             customer_name:    deliveryAddress.customerName  || null,
-            coupon_code:      couponApplied ? couponInput.trim().toUpperCase() : null,
+            coupon_code:      couponApplied && !referralApplied ? couponInput.trim().toUpperCase() : null,
+            web_benefits:     getWebBenefits(attempt.requestId),
             coupon_discount:  couponApplied ? couponDiscount : 0,
             analytics_device_id: getAnalyticsDeviceId(),
           }),
@@ -443,10 +541,14 @@ export default function CartSheet({
       )
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
+        if (res.status === 409) orderAttempt.current = null
         throw new Error(data.error ?? `Server error ${res.status}`)
       }
       stopSlowTimer(slowTimer)
 
+      orderAttempt.current = null
+      setSelectedAddons({})
+      setWalletSelected(false)
       const realOrderId = data.id || data.order_id || data.razorpay_order_id || `cod-${Date.now()}`
       localStorage.setItem('bf-pending-payment', JSON.stringify({
         realOrderId,
@@ -457,19 +559,6 @@ export default function CartSheet({
         paymentType: 'COD',
       }))
 
-      // Update user's full_name in profiles (fire-and-forget)
-      if (deliveryAddress.customerName && user) {
-        fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/profiles?id=eq.${user.id}`, {
-          method: 'PATCH',
-          headers: {
-            'apikey': process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '',
-            'Authorization': `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''}`,
-            'Content-Type': 'application/json',
-            'Prefer': 'return=minimal',
-          },
-          body: JSON.stringify({ full_name: deliveryAddress.customerName }),
-        }).catch(() => {})
-      }
       setLoading(false)
       onOrderPlaced()
       window.location.href = `/thank-you?cod=1&order_id=${encodeURIComponent(String(realOrderId))}`
@@ -533,7 +622,7 @@ export default function CartSheet({
             </div>
             <div className="flex items-center gap-2">
               {cart.length > 0 && (
-                <button onClick={onClear} className="flex items-center gap-1 text-xs font-bold active:scale-95 transition-all" style={{ color: '#f87171' }}>
+                <button onClick={clearCart} disabled={loading} className="flex items-center gap-1 text-xs font-bold active:scale-95 transition-all" style={{ color: '#f87171' }}>
                   <Trash2 size={12} /> Clear
                 </button>
               )}
@@ -628,10 +717,52 @@ export default function CartSheet({
                   </div>
                 )}
 
+                {addons.length > 0 && (
+                  <section aria-label="Optional add-ons">
+                    <h3 className="mb-1.5 text-[11px] font-bold uppercase tracking-widest" style={{ color: '#6b5744' }}>
+                      Optional add-ons
+                    </h3>
+                    <div className="rounded-2xl border border-black/10 bg-white px-3">
+                      {addons.map(addon => {
+                        const quantity = selectedAddons[addon.id] ?? 0
+                        const changeQuantity = (value: number) => setSelectedAddons(current => {
+                          const next = { ...current }
+                          if (value === 0) delete next[addon.id]
+                          else next[addon.id] = value
+                          return next
+                        })
+                        return (
+                          <div key={addon.id} className="flex items-center justify-between gap-2 border-b border-black/10 py-2.5 last:border-b-0">
+                            <div>
+                              <p className="text-sm font-bold">{addon.name}</p>
+                              <p className="text-xs" style={{ color: '#6b5744' }}>
+                                {addon.price_paise ? formatPaise(addon.price_paise) : 'Free'} · Up to {addon.max_quantity}
+                              </p>
+                            </div>
+                            {quantity > 0 ? (
+                              <div className="flex items-center gap-2 text-sm font-bold">
+                                <button type="button" className="rounded-lg px-2 py-1" style={{ background: '#f2ede0' }} disabled={loading}
+                                  onClick={() => changeQuantity(quantity - 1)} aria-label={`Remove one ${addon.name}`}>−</button>
+                                <span>{quantity}</span>
+                                <button type="button" className="rounded-lg bg-[#91d852] px-2 py-1 disabled:opacity-40"
+                                  disabled={loading || quantity >= addon.max_quantity} onClick={() => changeQuantity(quantity + 1)}
+                                  aria-label={`Add one ${addon.name}`}>+</button>
+                              </div>
+                            ) : (
+                              <button type="button" className="rounded-lg bg-[#91d852] px-2.5 py-1.5 text-xs font-bold"
+                                disabled={loading} onClick={() => changeQuantity(1)} aria-label={`Add ${addon.name}`}>+ Add</button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
+
                 {/* Coupon */}
                 <div>
                   <label className="flex items-center gap-1.5 mb-1.5" style={{ fontSize: 11, fontWeight: 700, color: 'rgba(22,20,15,.4)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                    <Tag size={11} /> Coupon Code
+                    <Tag size={11} /> {commerceEnabled ? 'Coupon or referral code' : 'Coupon Code'}
                     <span style={{ color: 'rgba(22,20,15,.25)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· optional</span>
                   </label>
                   {couponApplied ? (
@@ -639,7 +770,7 @@ export default function CartSheet({
                       <CheckCircle2 size={16} color="#91d852" className="shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-bold" style={{ color: '#91d852' }}>{couponInput.toUpperCase()}</p>
-                        <p className="text-xs" style={{ color: 'rgba(145,216,82,.7)' }}>{couponLabel} applied — saving ₹{couponDiscount}</p>
+                        <p className="text-xs" style={{ color: 'rgba(145,216,82,.7)' }}>{couponLabel} applied — saving {formatPaise(Math.round(discount * 100))}</p>
                       </div>
                       <button disabled={loading} onClick={removeCoupon} className="text-xs font-bold shrink-0" style={{ color: '#f87171' }}>Remove</button>
                     </div>
@@ -647,7 +778,7 @@ export default function CartSheet({
                     <div className="flex gap-2">
                       <input
                         ref={couponInputRef}
-                        type="text" placeholder="Enter coupon code"
+                        type="text" placeholder={commerceEnabled ? 'Enter coupon or referral code' : 'Enter coupon code'}
                         value={couponInput}
                         disabled={couponChecking || loading}
                         onChange={e => { setCouponInput(e.target.value.toUpperCase()); setCouponError('') }}
@@ -670,6 +801,24 @@ export default function CartSheet({
           {/* Footer */}
           {cart.length > 0 && (
             <div className="px-5 pt-3 pb-2 space-y-3" style={{ borderTop: '1px solid rgba(22,20,15,.08)' }}>
+              {account && (
+                <div className="rounded-xl border border-black/10 bg-white px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold" style={{ color: '#60079d' }}>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={walletSelected && availableWalletPaise > 0} disabled={!availableWalletPaise || loading}
+                        onChange={event => setWalletSelected(event.target.checked)} />
+                      Use Bluru Wallet
+                    </label>
+                    <span>{formatPaise(availableWalletPaise)} available</span>
+                  </div>
+                  {(account.pendingReferral || account.activity.some(item => item.label === 'Reserved for payment')) && (
+                    <button type="button" className="mt-1 text-xs underline" disabled={refreshingWallet || loading} onClick={refreshWallet}>
+                      {refreshingWallet ? 'Checking payment…' : 'Check pending payment'}
+                    </button>
+                  )}
+                  {commerceError && <p role="alert" className="mt-1 text-xs text-red-700">{commerceError}</p>}
+                </div>
+              )}
               <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-sm">
                     <span style={{ color: 'rgba(22,20,15,.4)' }}>Subtotal</span>
@@ -683,10 +832,20 @@ export default function CartSheet({
                       <span style={{ color: '#6ab82e', fontWeight: 700 }}>FREE</span>
                     )}
                   </div>
+                  {Object.keys(selectedAddons).length > 0 && (
+                    <div className="flex items-center justify-between text-sm" style={{ color: 'rgba(22,20,15,.6)' }}>
+                      <span>Add-ons</span><span>{addonsPaise ? formatPaise(addonsPaise) : 'FREE'}</span>
+                    </div>
+                  )}
                   {couponApplied && (
                     <div className="flex items-center justify-between text-sm">
                       <span className="flex items-center gap-1 font-medium" style={{ color: '#91d852' }}><Tag size={12} /> {couponInput.toUpperCase()}</span>
-                      <span className="font-bold" style={{ color: '#91d852' }}>−₹{couponDiscount}</span>
+                      <span className="font-bold" style={{ color: '#91d852' }}>−{formatPaise(Math.round(discount * 100))}</span>
+                    </div>
+                  )}
+                  {walletPaise > 0 && (
+                    <div className="flex items-center justify-between text-sm font-bold" style={{ color: '#60079d' }}>
+                      <span>Bluru Wallet</span><span>−{formatPaise(walletPaise)}</span>
                     </div>
                   )}
                   <div className="h-px" style={{ background: 'rgba(22,20,15,.08)' }} />
@@ -695,8 +854,8 @@ export default function CartSheet({
               <div className="flex items-center justify-between">
                 <span className="text-sm font-medium" style={{ color: 'rgba(22,20,15,.5)' }}>Total</span>
                 <div className="text-right">
-                  {couponApplied && <p className="text-xs line-through" style={{ color: 'rgba(22,20,15,.3)' }}>₹{(subtotal + deliveryFee).toFixed(0)}</p>}
-                  <span className="text-2xl font-black" style={{ color: '#91d852', fontFamily: "'Unbounded', sans-serif" }}>₹{total.toFixed(0)}</span>
+                  {couponApplied && <p className="text-xs line-through" style={{ color: 'rgba(22,20,15,.3)' }}>{formatPaise(Math.round((subtotal + deliveryFee) * 100) + addonsPaise)}</p>}
+                  <span className="text-2xl font-black" style={{ color: '#91d852', fontFamily: "'Unbounded', sans-serif" }}>{formatPaise(totalPaise)}</span>
                 </div>
               </div>
 
@@ -726,7 +885,7 @@ export default function CartSheet({
                 >
                   {loading && checkoutMode === 'cashfree'
                     ? <><Loader2 size={18} className="animate-spin" /> {payStep || 'Processing…'}</>
-                    : <><ShieldCheck size={18} /> Pay ₹{total.toFixed(0)} Online</>}
+                    : <><ShieldCheck size={18} /> Pay {formatPaise(totalPaise)} Online</>}
                 </button>
               )}
 

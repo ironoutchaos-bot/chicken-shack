@@ -24,7 +24,8 @@ import { cookies } from 'next/headers'
 import { sessionOptions, type SessionData } from '@/lib/session'
 import { calculateCouponDiscount, type CouponCartItem } from '@/lib/coupon-discount'
 import { couponUnavailableMessage, loadCoupon, loadCouponDeliveryFee, loadCouponUsage } from '@/lib/coupon-settings'
-import { validateBogoPrices } from '@/lib/coupon-catalog'
+import { cashfreeOrder, commerceDb, commerceEnabled, referralCodePattern, releaseExpiredPayments, uuidPattern } from '@/lib/web-commerce'
+import { validateBogoPrices, verifyWebCartPrices } from '@/lib/coupon-catalog'
 import { notifyDriverAssignment, notifyAllDrivers } from '@/lib/push-notify'
 import { sendOrderConfirmationOnce, summarizeItems } from '@/lib/aisensy'
 import { ALLOWED_DELIVERY_PINCODES, checkDeliveryZone, isAllowedDeliveryPincode, normalizePincode } from '@/lib/delivery-zone'
@@ -139,7 +140,7 @@ export async function POST(req: NextRequest) {
   // Override any client-supplied user_id with the authenticated session value
   const user_id      = session.userId
   const { items, payment_status } = body
-  if (!items || !payment_status) {
+  if (!Array.isArray(items) || !items.length || (payment_status !== 'pending' && payment_status !== 'cod')) {
     return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
   }
 
@@ -151,6 +152,25 @@ export async function POST(req: NextRequest) {
   const deliveryAddress = analyticsDeviceId
     ? { ...deliveryAddressCheck.address, analyticsDeviceId }
     : deliveryAddressCheck.address
+
+  const benefits = body.web_benefits
+  const usingBenefits = benefits != null
+  const checkout = benefits as { requestId?: string; addons?: Record<string, number>; useWallet?: boolean; referralCode?: string } | undefined
+  if (usingBenefits && (!commerceEnabled() || !checkout || typeof checkout.requestId !== 'string' ||
+      !uuidPattern.test(checkout.requestId) || typeof checkout.useWallet !== 'boolean' ||
+      !checkout.addons || typeof checkout.addons !== 'object' || Array.isArray(checkout.addons) ||
+      Object.entries(checkout.addons).length > 30 ||
+      Object.entries(checkout.addons).some(([id, quantity]) => !uuidPattern.test(id) ||
+        !Number.isInteger(quantity) || quantity < 1 || quantity > 10) ||
+      (checkout.referralCode != null && (typeof checkout.referralCode !== 'string' ||
+        !referralCodePattern.test(checkout.referralCode) || Boolean(body.coupon_code))) ||
+      !Array.isArray(items) || items.length === 0 || items.length > 100 ||
+      (payment_status !== 'cod' && payment_status !== 'pending') ||
+      (payment_status === 'cod' && body.cashfree_order_id != null) ||
+      typeof body.total_amount !== 'number' || !Number.isFinite(body.total_amount) ||
+      body.total_amount < 0 || body.total_amount > 1_000_000)) {
+    return NextResponse.json({ error: 'Invalid store benefits checkout' }, { status: 400 })
+  }
 
   const requestedCode = body.coupon_code ? String(body.coupon_code).trim().toUpperCase() : null
   let deliveryFee = 0
@@ -167,8 +187,35 @@ export async function POST(req: NextRequest) {
   }
 
   const cartItems = items as { pricePerKg: number; quantity: number }[]
+  if (usingBenefits) {
+    if (cartItems.some(item => !item || !Number.isFinite(item.pricePerKg) ||
+        !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 100)) {
+      return NextResponse.json({ error: 'Invalid cart items' }, { status: 400 })
+    }
+    try {
+      const { data: prior, error: priorError } = await commerceDb().from('web_order_benefits')
+        .select('order_id,gateway_order_id').eq('customer_id', user_id).eq('request_id', checkout!.requestId!).maybeSingle()
+      if (priorError) throw priorError
+      if (prior && (prior.gateway_order_id ?? null) === (body.cashfree_order_id ?? null)) {
+        return NextResponse.json({ id: prior.order_id }, { status: 201 })
+      }
+      await verifyWebCartPrices(items as CouponCartItem[])
+      await releaseExpiredPayments(user_id)
+      if (payment_status === 'pending') {
+        const gateway = typeof body.cashfree_order_id === 'string' && await cashfreeOrder(body.cashfree_order_id)
+        if (!gateway || gateway.order_status !== 'ACTIVE' || gateway.order_currency !== 'INR' ||
+            gateway.customer_details?.customer_id !== user_id ||
+            Math.round(Number(gateway.order_amount) * 100) !== Math.round(Number(body.total_amount) * 100)) {
+          return NextResponse.json({ error: 'Payment session total could not be verified. Review your cart and try again.' }, { status: 409 })
+        }
+      }
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : 'Could not verify checkout' }, { status: 409 })
+    }
+  }
   const subtotal = cartItems.reduce((sum, item) => sum + Number(item.pricePerKg) * Number(item.quantity), 0)
   let serverDiscount = 0
+  let deferredCouponTracker: Record<string, number> | undefined
   let freeItems: { productId: string; quantity: number }[] = []
 
   if (requestedCode) {
@@ -224,14 +271,15 @@ export async function POST(req: NextRequest) {
       // Increment usage tracker — await so it's saved before order goes through
       if (payment_status !== 'pending') {
         const updated = { ...tracker, [tKey]: Number(tracker[tKey] ?? 0) + 1 }
-        await saveSettingKey('coupon_usage_tracker', updated)
+        if (usingBenefits) deferredCouponTracker = updated
+        else await saveSettingKey('coupon_usage_tracker', updated)
       }
     }
 
   }
 
   const verifiedTotal = Math.max(0, subtotal + deliveryFee - serverDiscount)
-  if (requestedCode && payment_status === 'pending' && typeof body.total_amount === 'number' &&
+  if (!usingBenefits && requestedCode && payment_status === 'pending' && typeof body.total_amount === 'number' &&
       Math.round(body.total_amount * 100) !== Math.round(verifiedTotal * 100)) {
     return NextResponse.json({ error: 'Your order total changed. Review your cart before paying.' }, { status: 409 })
   }
@@ -305,10 +353,29 @@ export async function POST(req: NextRequest) {
 
   // Payment gateway fields
   if (body.cashfree_order_id)   insert.razorpay_order_id   = body.cashfree_order_id
-  if (body.cashfree_payment_id) insert.razorpay_payment_id = body.cashfree_payment_id
 
   try {
-    const res = await fetch(
+    let dbCommerceOrder
+    if (checkout) {
+      const { data, error } = await commerceDb().rpc('web_create_order', {
+        draft: insert,
+        request_id: checkout.requestId,
+        add_on_quantities: checkout.addons,
+        referral_code: checkout.referralCode ?? null,
+        use_wallet: checkout.useWallet,
+        expected_paise: Math.round(Number(body.total_amount) * 100),
+        subtotal_paise: Math.round(subtotal * 100),
+      })
+      if (error) {
+        if (error.code === 'P0001' || error.code === '23505') return NextResponse.json({
+          error: error.code === 'P0001' ? error.message : 'That payment session is already in use',
+        }, { status: 409 })
+        throw error
+      }
+      dbCommerceOrder = data
+      if (data.duplicate) return NextResponse.json({ id: data.id }, { status: 201 })
+    }
+    const res = dbCommerceOrder ? new Response(JSON.stringify(dbCommerceOrder)) : await fetch(
       `${SUPA_URL()}/rest/v1/orders`,
       {
         method:  'POST',
@@ -333,12 +400,16 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ id: order2.id }, { status: 201 })
         }
       }
+      if (errText.includes('pending referral payment expire')) {
+        return NextResponse.json({ error: 'Finish or let your pending referral payment expire before ordering again' }, { status: 409 })
+      }
       console.error('[orders/cod POST] Supabase error:', errText)
       return NextResponse.json({ error: 'Failed to create order', detail: errText }, { status: 500 })
     }
 
     const data = await res.json()
     const order = Array.isArray(data) ? data[0] : data
+    if (deferredCouponTracker) await saveSettingKey('coupon_usage_tracker', deferredCouponTracker)
 
     // Alert all drivers the moment a live order is placed. COD orders are
     // actionable immediately; online orders only become live once paid (handled

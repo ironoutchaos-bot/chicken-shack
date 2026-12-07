@@ -12,6 +12,8 @@ const NAV = [
   { href: '/admin/users',     label: '👥 Users'                  },
   { href: '/admin/analytics', label: '📊 Analytics'              },
   { href: '/admin/coupons',   label: '🎟️ Coupons'                },
+  { href: '/admin/referrals', label: '🎁 Referrals' },
+  { href: '/admin/add-ons', label: 'Add-ons' },
   { href: '/admin/broadcast', label: '📣 Broadcast'              },
   { href: '/admin/feedback',  label: '⭐ Feedback'               },
   { href: '/admin/settings',  label: '⚙️ Settings'               },

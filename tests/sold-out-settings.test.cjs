@@ -27,7 +27,7 @@ test('notice changes require admin and validate payloads before writing', async 
   let admin = false, writes = 0, fail = false, saved
   const api = load('app/api/settings/route.ts', {
     '@/lib/sold-out': noticeSettings(), 'next/server': { NextResponse: Response },
-    '@/app/api/admin/login/route': { isAdminRequest: () => admin },
+    '@/lib/admin-session': { isAdminRequest: () => admin },
   }, { fetch: async (_, options) => {
     writes++
     saved = JSON.parse(options.body).value
@@ -51,7 +51,7 @@ test('first save inserts a missing setting and subsequent reads expose saved app
   let stored, calls = []
   const api = load('app/api/settings/route.ts', {
     '@/lib/sold-out': noticeSettings(), 'next/server': { NextResponse: Response },
-    '@/app/api/admin/login/route': { isAdminRequest: () => true },
+    '@/lib/admin-session': { isAdminRequest: () => true },
   }, { fetch: async (url, options) => {
     calls.push(options.method ?? 'GET')
     if (options.method === 'PATCH') return Response.json([])
@@ -68,7 +68,7 @@ test('first save inserts a missing setting and subsequent reads expose saved app
 test('analytics cannot crowd the website notice out of the 1000-row settings response', async () => {
   const api = load('app/api/settings/route.ts', {
     '@/lib/sold-out': noticeSettings(), 'next/server': { NextResponse: Response },
-    '@/app/api/admin/login/route': { isAdminRequest: () => false },
+    '@/lib/admin-session': { isAdminRequest: () => false },
   }, { fetch: async url => {
     const filtered = url.includes('key=not.like.analytics_*')
       && url.includes('key=not.in.(shop_device_ids,shop_device_ids_today)')

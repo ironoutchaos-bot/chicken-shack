@@ -32,7 +32,8 @@ export async function POST(req: NextRequest) {
   // Use a cryptographically random UUID to prevent order ID collisions/guessing
   const order_id = `cf_${randomUUID().replace(/-/g, '').slice(0, 16)}`
 
-  const cfRes = await fetch('https://api.cashfree.com/pg/orders', {
+  const cashfreeBase = process.env.CASHFREE_ENV === 'sandbox' ? 'https://sandbox.cashfree.com' : 'https://api.cashfree.com'
+  const cfRes = await fetch(cashfreeBase + '/pg/orders', {
     method: 'POST',
     headers: {
       'Content-Type':    'application/json',

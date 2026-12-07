@@ -1,7 +1,7 @@
 ﻿export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { isAdminRequest } from '@/lib/admin-session'
 
 const SUPA_URL = () => process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '') ?? ''
 const SUPA_KEY = () => process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ''

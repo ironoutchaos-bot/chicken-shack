@@ -5,27 +5,29 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 
-function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], soldOut = false, user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
+function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], soldOut = false, commerce = null, user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
   let cursor = 0, clears = 0, confirmations = 0, logins = 0, gatewayCalls = 0
-  const slots = [], requests = [], storage = new Map()
+  const slots = [], requests = [], effects = [], storage = new Map()
   const cart = [{ productId: 'curry-500', name: 'Curry Cut', pricePerKg: packPrice, quantity, imageUrl: null, weightPerUnit: 500, unit: 'g', pieceSize: 'Small', itemNote: 'Cut preference test' }]
   const jsx = (type, props) => ({ type, props: props || {} })
   const hooks = {
     useState(initial) { const index = cursor++; if (!(index in slots)) slots[index] = initial; return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }] },
     useRef(initial) { const index = cursor++; if (!(index in slots)) slots[index] = { current: initial }; return slots[index] },
-    useEffect() { cursor++ },
+    useEffect(effect) { cursor++; if (commerce) effects.push(effect) },
   }
   const pageWindow = { location: { origin: 'https://test.invalid', href: '' }, dataLayer: [] }
   const response = (body, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => body })
   const module = { exports: {} }
   const compiled = ts.transpileModule(fs.readFileSync(path.join(__dirname, '../app/order/components/CartSheet.tsx'), 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
   vm.runInNewContext(compiled, {
-    exports: module.exports, module, window: pageWindow, console, AbortSignal, process: { env: {} },
+    exports: module.exports, module, window: pageWindow, console, AbortSignal, AbortController, crypto: require('node:crypto').webcrypto, process: { env: {} },
     localStorage: { setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     setTimeout: (fn, ms) => { const timer = setTimeout(fn, ms); timer.unref(); return timer }, clearTimeout,
     fetch: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : null
       requests.push({ url, body })
+      if (url === '/api/web-commerce' && !body) return response(commerce)
+      if (url === '/api/web-commerce' && body?.code) return response({ valid: true, discount: 100, label: 'Referral' })
       if (url === '/api/coupon/validate' && couponResponses.length) return couponResponses.shift()
       if (url === '/api/coupon/validate') return response({ valid: true, discount: 188, label: 'Buy 1 Get 1 Free', freeItems: [{ productId: 'curry-500', quantity: 1 }] })
       if (url === '/api/cashfree/create-order') return response({ order_id: 'cf-test', payment_session_id: 'session-test' })
@@ -38,6 +40,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx }
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => key })
       if (name === './AddressSheetV2') return { __esModule: true, default: 'AddressSheet' }
+      if (name === '@/lib/web-commerce-types') return { formatPaise: paise => '₹' + (paise / 100) }
       if (name === '@/lib/analytics-client') return { getAnalyticsDeviceId: () => 'test-device', trackFunnelEvent() {} }
       if (name === '@cashfreepayments/cashfree-js') return { load: async () => ({ checkout: async () => { gatewayCalls++ } }) }
       throw new Error(`Unexpected dependency: ${name}`)
@@ -51,8 +54,20 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
   const address = { customerName: 'Test Customer', customerPhone: '9000000000', houseNumber: '42', streetAddress: 'Test Road', pincode: '560064', lat: 13.090123, lng: 77.630456 }
   function choosePayment() { button(mode === 'cod' ? 'Cash on Delivery' : 'Online').props.onClick() }
   async function confirmAddress() { const sheet = all(render(), node => node.type === 'AddressSheet')[0]; assert.equal(sheet.props.open, true); sheet.props.onConfirm(address); await new Promise(resolve => setTimeout(resolve, 20)) }
-  async function coupon() { const input = all(render(), node => node.type === 'input' && node.props.placeholder === 'Enter coupon code')[0]; input.props.onChange({ target: { value: 'TESTBOGO' } }); await button('Apply').props.onClick() }
-  return { requests, storage, pageWindow, render, all, text, button, address, choosePayment, confirmAddress, coupon, setQuantity(quantity) { props = { ...props, cart: [{ ...cart[0], quantity }] } }, counters: () => ({ clears, confirmations, logins, gatewayCalls }) }
+  async function coupon(code = 'TESTBOGO') {
+    const input = all(render(), node => node.type === 'input' && /Enter coupon/.test(node.props.placeholder))[0]
+    input.props.onChange({ target: { value: code } })
+    await button('Apply').props.onClick()
+  }
+  async function loadBenefits() {
+    render()
+    effects[0]()
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  function control(label) {
+    return all(render(), node => node.props?.['aria-label'] === label)[0]
+  }
+  return { requests, storage, pageWindow, render, all, text, button, control, address, choosePayment, confirmAddress, coupon, loadBenefits, setQuantity(quantity) { props = { ...props, cart: [{ ...cart[0], quantity }] } }, counters: () => ({ clears, confirmations, logins, gatewayCalls }) }
 }
 
 test('COD submits exact address and product preferences then opens thank-you', async () => {
@@ -173,3 +188,26 @@ for (const mode of ['cod', 'cashfree']) {
     assert.ok(app.all(app.render(), node => node.type === 'SoldOutNotice').length)
   })
 }
+
+
+test('cart applies server-designated referrals and includes selected add-ons in the COD total', async () => {
+  const addonId = 'ee2ed037-57a4-4c85-84d3-1b65ae1cbb85'
+  const app = checkoutHarness({
+    packPrice: 209, quantity: 1, deliveryFee: 0,
+    commerce: {
+      enabled: true, account: { balancePaise: 0, activity: [] },
+      addons: [{ id: addonId, name: 'Broth bones', price_paise: 1000, max_quantity: 1 }],
+    },
+  })
+  await app.loadBenefits()
+  app.control('Add Broth bones').props.onClick()
+  await app.coupon('BFREF-123456789ABC')
+  app.choosePayment()
+  await app.confirmAddress()
+  const order = app.requests.find(request => request.url === '/api/orders/cod').body
+  assert.equal(order.total_amount, 119)
+  assert.equal(order.coupon_code, null)
+  assert.equal(order.web_benefits.referralCode, 'BFREF-123456789ABC')
+  assert.deepEqual(order.web_benefits.addons, { [addonId]: 1 })
+  assert.match(order.web_benefits.requestId, /^[0-9a-f-]{36}$/)
+})

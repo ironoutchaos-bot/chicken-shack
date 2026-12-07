@@ -27,6 +27,7 @@ import type { CartItem, ProductRow } from "@/lib/supabase-browser";
 import type { AuthUser } from "@/lib/auth-types";
 import { UNIT_LABEL } from "@/lib/units";
 import LoginDrawer from "@/app/order/components/LoginDrawer";
+import CommerceProfile from "@/app/order/components/CommerceProfile";
 import CartSheet from "@/app/order/components/CartSheet";
 import BannerCarousel from "@/app/order/components/BannerCarousel";
 import VisitTracker from "@/app/order/components/VisitTracker";
@@ -2168,6 +2169,7 @@ export default function Home() {
                   <History size={16} />
                   My Orders
                 </button>
+                <CommerceProfile menuOpen={profileMenuOpen} />
                 <button
                   type="button"
                   className="nav-profile-action sign-out"

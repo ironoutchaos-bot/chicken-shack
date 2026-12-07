@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { isAdminRequest } from '@/lib/admin-session'
 
 // Returns 200 if admin cookie is valid, 401 otherwise.
 // Used by every admin page on mount to verify the session without

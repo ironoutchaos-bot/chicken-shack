@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getIronSession } from 'iron-session'
 import { cookies } from 'next/headers'
 import { sessionOptions, type SessionData } from '@/lib/session'
-import { verifyDriverToken } from '@/app/api/driver/login/route'
+import { verifyDriverToken } from '@/lib/driver-session'
 
 async function handle(req: NextRequest, remove: boolean) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '')

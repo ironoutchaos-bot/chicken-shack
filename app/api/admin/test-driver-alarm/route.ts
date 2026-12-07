@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
  */
 
 import { NextRequest, NextResponse } from 'next/server'
-import { isAdminRequest } from '@/app/api/admin/login/route'
+import { isAdminRequest } from '@/lib/admin-session'
 import { notifyAllDrivers } from '@/lib/push-notify'
 
 export async function POST(req: NextRequest) {
