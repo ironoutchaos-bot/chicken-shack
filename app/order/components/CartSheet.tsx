@@ -3,12 +3,13 @@
 import SoldOutNotice from '@/components/SoldOutNotice'
 import type { SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
-import { X, Minus, Plus, Trash2, ShoppingBag, Loader2, ShieldCheck, Banknote, AlertTriangle, RotateCcw, Tag, CheckCircle2 } from 'lucide-react'
+import { X, Minus, Plus, Trash2, ShoppingBag, Loader2, ShieldCheck, Banknote, AlertTriangle, RotateCcw, Tag, CheckCircle2, Gift, LockKeyhole, Wallet } from 'lucide-react'
 import { type CartItem } from '@/lib/supabase-browser'
 import { formatPaise, type CommerceAccount, type WebAddon } from '@/lib/web-commerce-types'
 import { type AuthUser } from '@/lib/auth-types'
 import type { DeliveryAddress } from './AddressSheet'
 import AddressSheet from './AddressSheetV2'
+import styles from './CartSheet.module.css'
 import { getAnalyticsDeviceId, trackFunnelEvent } from '@/lib/analytics-client'
 
 type CheckoutMode = 'cashfree' | 'cod'
@@ -133,6 +134,7 @@ export default function CartSheet({
   const couponInputRef    = useRef<HTMLInputElement>(null)
   const checkoutOpenedRef = useRef(false)
 
+  const showReferralCode = commerceEnabled && (!user || account?.referralEligible !== false)
   const cartKey = JSON.stringify([cart, deliveryFee])
   const currentCartKey = useRef(cartKey)
   currentCartKey.current = cartKey
@@ -316,7 +318,7 @@ export default function CartSheet({
     if (couponChecking || loading) return
     setCouponError('')
     const entered = couponInput.trim().toUpperCase()
-    if (!entered) { setCouponError(commerceEnabled ? 'Enter a coupon or referral code' : 'Please enter a coupon code'); return }
+    if (!entered) { setCouponError(showReferralCode ? 'Enter a coupon or referral code' : 'Please enter a coupon code'); return }
     setCouponChecking(true)
     const requestedCartKey = cartKey
     try {
@@ -593,6 +595,7 @@ export default function CartSheet({
   }
 
   if (!open) return null
+  const itemCount = cart.reduce((sum, item) => sum + item.quantity, 0)
 
   return (
     <>
@@ -600,40 +603,34 @@ export default function CartSheet({
         className="fixed inset-0 z-[2147483000] flex items-end justify-center"
         onClick={e => { if (e.target === e.currentTarget) onClose() }}
       >
-        <div className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in" />
+        <div className="pointer-events-none absolute inset-0 bg-[#200d33]/55 backdrop-blur-sm animate-fade-in" />
 
         <div
-          className="relative w-full max-w-[430px] animate-slide-up flex flex-col max-h-[90vh]"
-          style={{ background: '#faf7f0', borderRadius: '28px 28px 0 0', paddingBottom: 'env(safe-area-inset-bottom, 1.5rem)', boxShadow: '0 -4px 40px rgba(0,0,0,.6)' }}
+          className={`${styles.sheet} relative flex w-full max-w-[450px] flex-col rounded-t-[28px] animate-slide-up motion-reduce:animate-none`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Your cart"
         >
-          {/* Handle */}
-          <div className="flex justify-center pt-3 pb-1">
-            <div className="w-10 h-1 rounded-full" style={{ background: 'rgba(28,15,0,.12)' }} />
+          <div className="flex justify-center pt-2.5" aria-hidden="true">
+            <div className="h-1 w-9 rounded-full bg-[#ded4df]" />
           </div>
-
-          {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3" style={{ borderBottom: '1px solid rgba(22,20,15,.08)' }}>
-            <div className="flex items-center gap-2.5">
-              <ShoppingBag size={20} color="#91d852" strokeWidth={2.2} />
-              <h2 className="text-lg font-black" style={{ fontFamily: "'Unbounded', sans-serif", letterSpacing: '-0.02em' }}>Your Cart</h2>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ background: '#91d852', color: '#16140f' }}>
-                {cart.reduce((s,c)=>s+c.quantity,0)} pc{cart.reduce((s,c)=>s+c.quantity,0)!==1?'s':''}
-              </span>
+          <div className={styles.header}>
+            <div className={styles.title}>
+              <ShoppingBag size={17} className={styles.titleIcon} />
+              <h2>Your Cart</h2>
+              {itemCount > 0 && <span className={styles.count}>{itemCount} {itemCount === 1 ? 'item' : 'items'}</span>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className={styles.headerActions}>
               {cart.length > 0 && (
-                <button onClick={clearCart} disabled={loading} className="flex items-center gap-1 text-xs font-bold active:scale-95 transition-all" style={{ color: '#f87171' }}>
-                  <Trash2 size={12} /> Clear
+                <button type="button" onClick={clearCart} disabled={loading} className={styles.clear} aria-label="Clear cart">
+                  <Trash2 size={13} /> Clear
                 </button>
               )}
-              <button onClick={onClose} className="p-2 rounded-full transition-colors active:scale-90" style={{ background: 'rgba(22,20,15,.07)' }}>
-                <X size={16} color="#6B4C2A" />
-              </button>
+              <button type="button" onClick={onClose} className={styles.close} aria-label="Close cart"><X size={17} /></button>
             </div>
           </div>
 
-          {/* Items */}
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5" style={{ scrollbarWidth: 'none' }}>
+          <div className={styles.content}>
             {morningPreorderActive && (
               <div
                 className="rounded-3xl px-4 py-4"
@@ -680,32 +677,38 @@ export default function CartSheet({
               </div>
             ) : (
               <>
-                {cart.map(item => (
-                  <div key={item.productId} className="flex items-center gap-3 rounded-2xl p-3" style={{ background: '#fff', border: '1.5px solid rgba(22,20,15,.07)', boxShadow: '0 2px 8px rgba(22,20,15,.05)' }}>
-                    <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl shrink-0" style={{ background: '#f2ede0' }}>
-                      🍗
+                {cart.map(item => {
+                  const weight = formatUnit(weightMap[item.productId] ?? item.weightPerUnit, unitMap[item.productId])
+                  const freeQuantity = couponApplied ? freeItems.find(free => free.productId === item.productId)?.quantity : 0
+                  return (
+                    <div key={item.productId} className={styles.item}>
+                      <div className={styles.thumbnail} aria-hidden="true">
+                        {item.imageUrl ? (
+                          // Product URLs come from the same catalog used by the storefront.
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.imageUrl} alt="" decoding="async" />
+                        ) : <span>🍗</span>}
+                      </div>
+                      <div>
+                        <p className={styles.itemName}>{item.name}</p>
+                        <p className={styles.itemMeta}>{formatPaise(Math.round(item.pricePerKg * 100))}{weight && ` · ${weight}`}</p>
+                        {item.pieceSize && <p className={styles.piece}>{item.pieceSize} pieces</p>}
+                        {item.itemNote && <p className={styles.itemMeta}>Note: {item.itemNote}</p>}
+                        {!!freeQuantity && <p className={styles.piece}>{freeQuantity} of {item.quantity} packs FREE</p>}
+                      </div>
+                      <div className={styles.itemControls}>
+                        <div className={styles.stepper}>
+                          <button type="button" onClick={() => onUpdateQty(item.productId, item.quantity - 1)}
+                            aria-label={`Remove one ${item.name}`} disabled={loading}><Minus size={15} /></button>
+                          <span>{item.quantity} pc{item.quantity === 1 ? '' : 's'}</span>
+                          <button type="button" onClick={() => onUpdateQty(item.productId, item.quantity + 1)}
+                            aria-label={`Add one ${item.name}`} disabled={loading}><Plus size={15} /></button>
+                        </div>
+                        <strong className={styles.price}>{formatPaise(Math.round(item.pricePerKg * item.quantity * 100))}</strong>
+                      </div>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-sm truncate" style={{ color: '#1C0F00' }}>{item.name}</p>
-                      <p className="text-xs" style={{ color: 'rgba(22,20,15,.4)' }}>₹{item.pricePerKg}{(() => { const w = formatUnit(weightMap[item.productId] ?? item.weightPerUnit, unitMap[item.productId]); return w ? ` · ${w}` : '' })()}</p>
-                      {item.pieceSize && <p className="text-xs font-bold mt-0.5" style={{ color: '#60079d' }}>{item.pieceSize} pieces</p>}
-                      {item.itemNote && <p className="text-xs mt-0.5 line-clamp-2" style={{ color: '#6B4C2A' }}>Note: {item.itemNote}</p>}
-                      {couponApplied && freeItems.find(free => free.productId === item.productId) && <p className="text-xs font-bold mt-1" style={{ color: '#166534' }}>{freeItems.find(free => free.productId === item.productId)!.quantity} of {item.quantity} packs FREE</p>}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button onClick={() => onUpdateQty(item.productId, item.quantity - 1)} className="w-7 h-7 rounded-lg flex items-center justify-center active:scale-90 transition-all" style={{ background: '#f2ede0', border: '1px solid rgba(22,20,15,.1)' }}>
-                        <Minus size={12} color="#6B4C2A" />
-                      </button>
-                      <span className="text-sm font-bold w-14 text-center" style={{ color: '#1C0F00' }}>{item.quantity} pc{item.quantity !== 1 ? 's' : ''}</span>
-                      <button onClick={() => onUpdateQty(item.productId, item.quantity + 1)} className="w-7 h-7 rounded-lg flex items-center justify-center active:scale-90 transition-all" style={{ background: '#91d852' }}>
-                        <Plus size={12} color="#16140f" />
-                      </button>
-                    </div>
-                    <div className="text-right shrink-0 w-14">
-                      <p className="text-sm font-bold" style={{ color: '#9318cc' }}>₹{item.pricePerKg * item.quantity}</p>
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
 
                 {outOfStock.length > 0 && (
                   <div className="flex items-start gap-2.5 rounded-2xl px-3.5 py-3" style={{ background: 'rgba(239,68,68,.1)', border: '1px solid rgba(239,68,68,.25)' }}>
@@ -718,192 +721,172 @@ export default function CartSheet({
                 )}
 
                 {addons.length > 0 && (
-                  <section aria-label="Optional add-ons">
-                    <h3 className="mb-1.5 text-[11px] font-bold uppercase tracking-widest" style={{ color: '#6b5744' }}>
-                      Optional add-ons
-                    </h3>
-                    <div className="rounded-2xl border border-black/10 bg-white px-3">
-                      {addons.map(addon => {
-                        const quantity = selectedAddons[addon.id] ?? 0
-                        const changeQuantity = (value: number) => setSelectedAddons(current => {
-                          const next = { ...current }
-                          if (value === 0) delete next[addon.id]
-                          else next[addon.id] = value
-                          return next
-                        })
-                        return (
-                          <div key={addon.id} className="flex items-center justify-between gap-2 border-b border-black/10 py-2.5 last:border-b-0">
-                            <div>
-                              <p className="text-sm font-bold">{addon.name}</p>
-                              <p className="text-xs" style={{ color: '#6b5744' }}>
-                                {addon.price_paise ? formatPaise(addon.price_paise) : 'Free'} · Up to {addon.max_quantity}
-                              </p>
-                            </div>
-                            {quantity > 0 ? (
-                              <div className="flex items-center gap-2 text-sm font-bold">
-                                <button type="button" className="rounded-lg px-2 py-1" style={{ background: '#f2ede0' }} disabled={loading}
-                                  onClick={() => changeQuantity(quantity - 1)} aria-label={`Remove one ${addon.name}`}>−</button>
-                                <span>{quantity}</span>
-                                <button type="button" className="rounded-lg bg-[#91d852] px-2 py-1 disabled:opacity-40"
-                                  disabled={loading || quantity >= addon.max_quantity} onClick={() => changeQuantity(quantity + 1)}
-                                  aria-label={`Add one ${addon.name}`}>+</button>
-                              </div>
-                            ) : (
-                              <button type="button" className="rounded-lg bg-[#91d852] px-2.5 py-1.5 text-xs font-bold"
-                                disabled={loading} onClick={() => changeQuantity(1)} aria-label={`Add ${addon.name}`}>+ Add</button>
-                            )}
+                  <div className={styles.addons} role="region" aria-label="Optional add-ons">
+                    <h3 className={styles.sectionTitle}><Gift size={15} /> Optional add-ons</h3>
+                    {addons.map(addon => {
+                      const quantity = selectedAddons[addon.id] ?? 0
+                      const changeQuantity = (value: number) => setSelectedAddons(current => {
+                        const next = { ...current }
+                        if (value === 0) delete next[addon.id]
+                        else next[addon.id] = value
+                        return next
+                      })
+                      return (
+                        <div key={addon.id} className={styles.addon}>
+                          <div>
+                            <p className={styles.addonName}>{addon.name}</p>
+                            <p className={styles.addonMeta}>
+                              {addon.price_paise ? formatPaise(addon.price_paise) : <span className={styles.addonFree}>Free</span>}
+                              {' · '}{addon.max_quantity === 1 ? '1 per order' : `Up to ${addon.max_quantity} per order`}
+                            </p>
                           </div>
-                        )
-                      })}
-                    </div>
-                  </section>
+                          {quantity > 0 ? (
+                            <div className={styles.stepper}>
+                              <button type="button" disabled={loading} onClick={() => changeQuantity(quantity - 1)}
+                                aria-label={`Remove one ${addon.name}`}><Minus size={14} /></button>
+                              <span>{quantity}</span>
+                              <button type="button" disabled={loading || quantity >= addon.max_quantity} onClick={() => changeQuantity(quantity + 1)}
+                                aria-label={`Add one ${addon.name}`}><Plus size={14} /></button>
+                            </div>
+                          ) : (
+                            <button type="button" className={styles.add} disabled={loading} onClick={() => changeQuantity(1)}
+                              aria-label={`Add ${addon.name}`}><Plus size={13} /> Add</button>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
 
-                {/* Coupon */}
-                <div>
-                  <label className="flex items-center gap-1.5 mb-1.5" style={{ fontSize: 11, fontWeight: 700, color: 'rgba(22,20,15,.4)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                    <Tag size={11} /> {commerceEnabled ? 'Coupon or referral code' : 'Coupon Code'}
-                    <span style={{ color: 'rgba(22,20,15,.25)', fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· optional</span>
+                <div className={styles.coupon}>
+                  <label className={styles.sectionTitle} htmlFor="cart-coupon-code">
+                    <Tag size={15} /> {showReferralCode ? 'Coupon or referral code' : 'Coupon code'}
+                    <span className={styles.optional}>· optional</span>
                   </label>
                   {couponApplied ? (
-                    <div className="flex items-center gap-2 rounded-2xl px-4 py-3" style={{ background: 'rgba(145,216,82,.1)', border: '1px solid rgba(145,216,82,.25)' }}>
-                      <CheckCircle2 size={16} color="#91d852" className="shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-bold" style={{ color: '#91d852' }}>{couponInput.toUpperCase()}</p>
-                        <p className="text-xs" style={{ color: 'rgba(145,216,82,.7)' }}>{couponLabel} applied — saving {formatPaise(Math.round(discount * 100))}</p>
+                    <div className={styles.applied}>
+                      <CheckCircle2 size={16} className="shrink-0" />
+                      <div className={styles.appliedText}>
+                        <strong>{couponInput.toUpperCase()}</strong>
+                        <p>{couponLabel} applied · Save {formatPaise(Math.round(discount * 100))}</p>
                       </div>
-                      <button disabled={loading} onClick={removeCoupon} className="text-xs font-bold shrink-0" style={{ color: '#f87171' }}>Remove</button>
+                      <button type="button" disabled={loading} onClick={removeCoupon}>Remove</button>
                     </div>
                   ) : (
-                    <div className="flex gap-2">
+                    <div className={styles.couponForm}>
                       <input
+                        id="cart-coupon-code"
                         ref={couponInputRef}
-                        type="text" placeholder={commerceEnabled ? 'Enter coupon or referral code' : 'Enter coupon code'}
+                        type="text" placeholder={showReferralCode ? 'Enter coupon or referral code' : 'Enter coupon code'}
                         value={couponInput}
                         disabled={couponChecking || loading}
                         onChange={e => { setCouponInput(e.target.value.toUpperCase()); setCouponError('') }}
                         onKeyDown={e => e.key === 'Enter' && applyCoupon()}
                         maxLength={20}
-                        className="flex-1 rounded-2xl px-4 py-3 text-sm font-mono font-bold uppercase tracking-widest outline-none transition-colors placeholder:font-normal placeholder:tracking-normal placeholder:normal-case"
-                        style={{ background: '#fff', border: '1.5px solid rgba(22,20,15,.12)', color: '#1C0F00' }}
+                        className={styles.codeInput}
                       />
-                      <button onClick={applyCoupon} disabled={couponChecking || loading} className="px-4 py-3 rounded-2xl text-sm font-bold transition-all active:scale-95 disabled:opacity-60" style={{ background: '#91d852', color: '#16140f', whiteSpace: 'nowrap' }}>
-                        {couponChecking ? <Loader2 size={15} className="animate-spin" /> : 'Apply'}
+                      <button type="button" onClick={applyCoupon} disabled={couponChecking || loading} className={styles.apply}>
+                        {couponChecking ? <Loader2 size={15} className="animate-spin" aria-label="Checking code" /> : 'Apply'}
                       </button>
                     </div>
                   )}
-                  {couponError && <p className="text-xs mt-1.5 ml-1" style={{ color: '#f87171' }}>{couponError}</p>}
+                  {couponError && <p role="alert" className={styles.error}>{couponError}</p>}
+                </div>
+
+                {account && (
+                  <div className={styles.wallet}>
+                    <div className={styles.walletRow}>
+                      {availableWalletPaise > 0 ? (
+                        <label>
+                          <input type="checkbox" checked={walletSelected} disabled={loading} onChange={event => setWalletSelected(event.target.checked)} />
+                          Use Bluru Wallet
+                        </label>
+                      ) : (
+                        <span className={styles.walletLabel}><Wallet size={15} /> Bluru Wallet</span>
+                      )}
+                      <span>{formatPaise(availableWalletPaise)} available</span>
+                    </div>
+                    {(account.pendingReferral || account.activity.some(item => item.label === 'Reserved for payment')) && (
+                      <button type="button" className={styles.walletCheck} disabled={refreshingWallet || loading} onClick={refreshWallet}>
+                        {refreshingWallet ? 'Checking payment…' : 'Check pending payment'}
+                      </button>
+                    )}
+                    {commerceError && <p role="alert" className={styles.error}>{commerceError}</p>}
+                  </div>
+                )}
+
+                <div className={styles.summary} aria-label="Order summary">
+                  <div className={styles.summaryRow}>
+                    <span>Subtotal</span><strong>{formatPaise(Math.round(subtotal * 100))}</strong>
+                  </div>
+                  <div className={styles.summaryRow}>
+                    <span>Delivery fee</span>
+                    <strong className={deliveryFee ? undefined : styles.savings}>{deliveryFee ? formatPaise(Math.round(deliveryFee * 100)) : 'Free'}</strong>
+                  </div>
+                  {Object.keys(selectedAddons).length > 0 && (
+                    <div className={styles.summaryRow}><span>Add-ons</span><strong>{addonsPaise ? formatPaise(addonsPaise) : 'Free'}</strong></div>
+                  )}
+                  {couponApplied && (
+                    <div className={styles.summaryRow}>
+                      <span>{couponInput.toUpperCase()}</span><strong className={styles.savings}>−{formatPaise(Math.round(discount * 100))}</strong>
+                    </div>
+                  )}
+                  {walletPaise > 0 && (
+                    <div className={styles.summaryRow}>
+                      <span>Bluru Wallet</span><strong className={styles.credit}>−{formatPaise(walletPaise)}</strong>
+                    </div>
+                  )}
                 </div>
               </>
             )}
           </div>
 
-          {/* Footer */}
           {cart.length > 0 && (
-            <div className="px-5 pt-3 pb-2 space-y-3" style={{ borderTop: '1px solid rgba(22,20,15,.08)' }}>
-              {account && (
-                <div className="rounded-xl border border-black/10 bg-white px-3 py-2">
-                  <div className="flex items-center justify-between gap-2 text-xs font-bold" style={{ color: '#60079d' }}>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={walletSelected && availableWalletPaise > 0} disabled={!availableWalletPaise || loading}
-                        onChange={event => setWalletSelected(event.target.checked)} />
-                      Use Bluru Wallet
-                    </label>
-                    <span>{formatPaise(availableWalletPaise)} available</span>
-                  </div>
-                  {(account.pendingReferral || account.activity.some(item => item.label === 'Reserved for payment')) && (
-                    <button type="button" className="mt-1 text-xs underline" disabled={refreshingWallet || loading} onClick={refreshWallet}>
-                      {refreshingWallet ? 'Checking payment…' : 'Check pending payment'}
-                    </button>
-                  )}
-                  {commerceError && <p role="alert" className="mt-1 text-xs text-red-700">{commerceError}</p>}
-                </div>
-              )}
-              <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-sm">
-                    <span style={{ color: 'rgba(22,20,15,.4)' }}>Subtotal</span>
-                    <span style={{ color: 'rgba(22,20,15,.6)', fontWeight: 500 }}>₹{subtotal.toFixed(0)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-sm">
-                    <span style={{ color: 'rgba(22,20,15,.4)' }}>Delivery fee</span>
-                    {deliveryFee > 0 ? (
-                      <span style={{ color: 'rgba(22,20,15,.6)', fontWeight: 500 }}>₹{deliveryFee}</span>
-                    ) : (
-                      <span style={{ color: '#6ab82e', fontWeight: 700 }}>FREE</span>
-                    )}
-                  </div>
-                  {Object.keys(selectedAddons).length > 0 && (
-                    <div className="flex items-center justify-between text-sm" style={{ color: 'rgba(22,20,15,.6)' }}>
-                      <span>Add-ons</span><span>{addonsPaise ? formatPaise(addonsPaise) : 'FREE'}</span>
-                    </div>
-                  )}
-                  {couponApplied && (
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="flex items-center gap-1 font-medium" style={{ color: '#91d852' }}><Tag size={12} /> {couponInput.toUpperCase()}</span>
-                      <span className="font-bold" style={{ color: '#91d852' }}>−{formatPaise(Math.round(discount * 100))}</span>
-                    </div>
-                  )}
-                  {walletPaise > 0 && (
-                    <div className="flex items-center justify-between text-sm font-bold" style={{ color: '#60079d' }}>
-                      <span>Bluru Wallet</span><span>−{formatPaise(walletPaise)}</span>
-                    </div>
-                  )}
-                  <div className="h-px" style={{ background: 'rgba(22,20,15,.08)' }} />
-                </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium" style={{ color: 'rgba(22,20,15,.5)' }}>Total</span>
-                <div className="text-right">
-                  {couponApplied && <p className="text-xs line-through" style={{ color: 'rgba(22,20,15,.3)' }}>{formatPaise(Math.round((subtotal + deliveryFee) * 100) + addonsPaise)}</p>}
-                  <span className="text-2xl font-black" style={{ color: '#91d852', fontFamily: "'Unbounded', sans-serif" }}>{formatPaise(totalPaise)}</span>
+            <div className={styles.footer}>
+              <div className={styles.total}>
+                <span>Total</span>
+                <div>
+                  {couponApplied && <del>{formatPaise(Math.round((subtotal + deliveryFee) * 100) + addonsPaise)}</del>}
+                  <strong>{formatPaise(totalPaise)}</strong>
                 </div>
               </div>
-
               {belowMin && (
-                <p className="text-xs rounded-xl p-3" style={{ background: 'rgba(245,158,11,.1)', border: '1px solid rgba(245,158,11,.2)', color: '#fbbf24' }}>
-                  Minimum order is ₹{minOrderAmount}. Add ₹{(minOrderAmount - subtotal).toFixed(0)} more to proceed.
-                </p>
+                <p className={styles.warning}>Minimum order is ₹{minOrderAmount}. Add ₹{(minOrderAmount - subtotal).toFixed(0)} more to proceed.</p>
               )}
-
               {error && (
-                <div className="rounded-xl px-3 py-2.5 space-y-2" style={{ background: 'rgba(239,68,68,.1)', border: '1px solid rgba(239,68,68,.2)' }}>
-                  <p className="text-xs font-medium" style={{ color: '#fca5a5' }}>{error}</p>
-                  <button onClick={handleRetry} className="flex items-center gap-1.5 text-xs font-bold active:scale-95 transition-all" style={{ color: '#f87171' }}>
-                    <RotateCcw size={12} /> Try again
-                  </button>
+                <div role="alert" className={styles.warning}>
+                  <p>{error}</p>
+                  <button type="button" onClick={handleRetry}><RotateCcw size={12} /> Try again</button>
                 </div>
               )}
+              {outOfStock.length > 0 && <p className={styles.warning}>Remove out-of-stock items before checking out</p>}
+              <div className={styles.payments}>
+                {showCF && (
+                  <button
+                    onClick={() => handleCheckout('cashfree')}
+                    disabled={loading || belowMin || outOfStock.length > 0}
+                    className={styles.pay}
+                  >
+                    {loading && checkoutMode === 'cashfree'
+                      ? <><Loader2 size={18} className="animate-spin" /> {payStep || 'Processing…'}</>
+                      : <><ShieldCheck size={18} /> Pay {formatPaise(totalPaise)} Online</>}
+                  </button>
+                )}
 
-              {outOfStock.length > 0 && <p className="text-xs text-center font-medium" style={{ color: '#f87171' }}>Remove out-of-stock items before checking out</p>}
-
-              {showCF && (
-                <button
-                  onClick={() => handleCheckout('cashfree')}
-                  disabled={loading || belowMin || outOfStock.length > 0}
-                  className="w-full text-white rounded-2xl py-4 font-bold text-base flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-60"
-                  style={{ background: 'linear-gradient(135deg, #9318cc 0%, #7b14ab 55%, #5b0e80 100%)', boxShadow: '0 6px 16px rgba(31,17,11,0.16)', fontFamily: "'Unbounded', sans-serif", fontSize: 12, letterSpacing: '0.04em' }}
-                >
-                  {loading && checkoutMode === 'cashfree'
-                    ? <><Loader2 size={18} className="animate-spin" /> {payStep || 'Processing…'}</>
-                    : <><ShieldCheck size={18} /> Pay {formatPaise(totalPaise)} Online</>}
-                </button>
-              )}
-
-              {showCOD && (
-                <button
-                  onClick={() => handleCheckout('cod')}
-                  disabled={loading || belowMin || outOfStock.length > 0}
-                  className="w-full rounded-2xl py-3.5 font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all disabled:opacity-60"
-                  style={{ background: 'rgba(145,216,82,.1)', border: '1.5px solid rgba(145,216,82,.3)', color: '#91d852', fontFamily: "'DM Mono', monospace", letterSpacing: '0.06em' }}
-                >
-                  {loading && checkoutMode === 'cod'
-                    ? <><Loader2 size={16} className="animate-spin" /> {slowConn ? 'Waking server up…' : 'Placing order…'}</>
-                    : <><Banknote size={16} /> Cash on Delivery</>}
-                </button>
-              )}
-
-              {loading && slowConn && <p className="text-center text-xs" style={{ color: 'rgba(22,20,15,.35)' }}>Server is waking up — usually under 30s</p>}
-              <p className="text-center text-xs" style={{ color: 'rgba(22,20,15,.3)' }}>🔒 Secure · Cut fresh after order</p>
+                {showCOD && (
+                  <button
+                    onClick={() => handleCheckout('cod')}
+                    disabled={loading || belowMin || outOfStock.length > 0}
+                    className={styles.cod}
+                  >
+                    {loading && checkoutMode === 'cod'
+                      ? <><Loader2 size={16} className="animate-spin" /> {slowConn ? 'Waking server up…' : 'Placing order…'}</>
+                      : <><Banknote size={16} /> Cash on Delivery</>}
+                  </button>
+                )}
+              </div>
+              {loading && slowConn && <p className={styles.security}>Server is waking up — usually under 30s</p>}
+              <p className={styles.security}><LockKeyhole size={11} /> Secure checkout</p>
             </div>
           )}
         </div>

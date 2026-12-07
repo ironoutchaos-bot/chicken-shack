@@ -80,11 +80,12 @@ export async function readCommerceAccount(customer: string): Promise<CommerceAcc
       onConflict: 'user_id', ignoreDuplicates: true,
     }))
   }
-  const [code, balance, referrals, purchases] = await Promise.all([
+  const [code, balance, referrals, purchases, confirmedOrders] = await Promise.all([
     db.from('web_referral_codes').select('code').eq('user_id', customer).maybeSingle(),
     db.rpc('web_wallet_balance', { customer }),
     db.from('web_order_benefits').select(benefitFields).eq('referrer_id', customer).returns<Benefit[]>(),
     db.from('web_order_benefits').select(benefitFields).eq('customer_id', customer).returns<Benefit[]>(),
+    db.from('orders').select('id').eq('user_id', customer).in('payment_status', ['cod', 'paid']).limit(1),
   ])
   const referralByCustomer = new Map<string, CommerceAccount['referrals'][number]>()
   for (const row of (checked(referrals) ?? []).sort((a, b) => b.orders.created_at.localeCompare(a.orders.created_at))) {
@@ -112,5 +113,5 @@ export async function readCommerceAccount(customer: string): Promise<CommerceAcc
       amountPaise: -wallet_used_paise,
     })),
   ].sort((a, b) => b.date.localeCompare(a.date))
-  return { settings, code: checked(code)?.code ?? null, balancePaise: Math.max(0, Number(checked(balance))), pendingReferral, referrals: list, activity }
+  return { settings, code: checked(code)?.code ?? null, balancePaise: Math.max(0, Number(checked(balance))), pendingReferral, referralEligible: settings.enabled && !checked(confirmedOrders)?.length, referrals: list, activity }
 }

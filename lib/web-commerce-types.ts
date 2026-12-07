@@ -31,6 +31,7 @@ export type CommerceAccount = {
   settings: ReferralSettings
   balancePaise: number
   pendingReferral: boolean
+  referralEligible: boolean
   referrals: ReferralActivity[]
   activity: WalletActivity[]
 }

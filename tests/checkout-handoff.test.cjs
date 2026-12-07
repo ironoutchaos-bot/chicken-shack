@@ -39,6 +39,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       if (name === 'react') return hooks
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx }
       if (name === 'lucide-react') return new Proxy({}, { get: (_, key) => key })
+      if (name === './CartSheet.module.css') return {}
       if (name === './AddressSheetV2') return { __esModule: true, default: 'AddressSheet' }
       if (name === '@/lib/web-commerce-types') return { formatPaise: paise => '₹' + (paise / 100) }
       if (name === '@/lib/analytics-client') return { getAnalyticsDeviceId: () => 'test-device', trackFunnelEvent() {} }
@@ -210,4 +211,14 @@ test('cart applies server-designated referrals and includes selected add-ons in 
   assert.equal(order.web_benefits.referralCode, 'BFREF-123456789ABC')
   assert.deepEqual(order.web_benefits.addons, { [addonId]: 1 })
   assert.match(order.web_benefits.requestId, /^[0-9a-f-]{36}$/)
+})
+
+
+test('returning customers see a coupon-only code field after their first confirmed order', async () => {
+  const app = checkoutHarness({
+    commerce: { enabled: true, addons: [], account: { balancePaise: 0, activity: [], referralEligible: false } },
+  })
+  await app.loadBenefits()
+  const fields = app.all(app.render(), node => node.type === 'input' && node.props.placeholder)
+  assert.equal(fields[0].props.placeholder, 'Enter coupon code')
 })

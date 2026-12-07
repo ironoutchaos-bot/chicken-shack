@@ -2038,9 +2038,13 @@ export default function Home() {
     setLoginOpen(true);
   };
 
+  const openCart = () => {
+    setProfileMenuOpen(false);
+    setCartOpen(true);
+  };
   const goOrder = () => {
     if (cartItemCount > 0) {
-      setCartOpen(true);
+      openCart();
     } else {
       document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" });
     }
@@ -3085,7 +3089,7 @@ export default function Home() {
         <button
           type="button"
           className="home-cart-fab"
-          onClick={() => setCartOpen(true)}
+          onClick={openCart}
           aria-label={`Open cart with ${Math.round(cartItemCount)} items`}
         >
           <span className="home-cart-icon">
