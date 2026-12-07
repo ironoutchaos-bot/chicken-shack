@@ -36,8 +36,8 @@ export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
     setFeedback('')
   }
 
-  const invitation = account.code && typeof window !== 'undefined'
-    ? `Get ${formatPaise(account.settings.discount_paise)} off your first eligible Bluru Fresh order. Enter my referral code ${account.code} in your cart before checkout.\n\nShop at ${window.location.origin}`
+  const invitation = account.code
+    ? `Get ${formatPaise(account.settings.discount_paise)} off your first eligible Bluru Fresh order. Enter my referral code ${account.code} in your cart before checkout.\n\nShop at https://blurufresh.com`
     : ''
 
   async function copyInvitation() {
