@@ -3,34 +3,17 @@
 import { Gift, MessageCircle, Wallet, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { formatPaise, type CommerceAccount } from '@/lib/web-commerce-types'
+import { formatPaise } from '@/lib/web-commerce-types'
+import type { CommerceBenefits } from '../useCommerceBenefits'
 
 type Panel = 'referrals' | 'wallet'
 
-export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
-  const [account, setAccount] = useState<CommerceAccount | null>(null)
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [attempt, setAttempt] = useState(0)
+export default function CommerceProfile({ menuOpen, benefits }: { menuOpen: boolean; benefits: CommerceBenefits }) {
+  const { account, error, reload } = benefits
   const [panel, setPanel] = useState<Panel | null>(null)
   const [feedback, setFeedback] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const messagePreview = useRef<HTMLDetailsElement>(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    fetch('/api/web-commerce', { signal: controller.signal, cache: 'no-store' })
-      .then(async response => {
-        if (!response.ok) throw new Error('Could not load benefits')
-        const data = await response.json()
-        if (data.enabled && !data.account) throw new Error('Account unavailable')
-        setAccount(data.account ?? null)
-        setLoadState('ready')
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoadState('error')
-      })
-    return () => controller.abort()
-  }, [attempt])
 
   useEffect(() => {
     const element = dialog.current
@@ -38,14 +21,9 @@ export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
   }, [panel])
 
   if (!account) {
-    if (loadState === 'loading') return <p className="nav-profile-action" role="status">Loading benefits…</p>
-    if (loadState === 'error') return (
-      <button type="button" className="nav-profile-action" onClick={() => {
-        setLoadState('loading')
-        setAttempt(current => current + 1)
-      }}>Retry loading benefits</button>
-    )
-    return null
+    return error && menuOpen
+      ? <button type="button" className="nav-profile-action" onClick={reload}>Retry loading benefits</button>
+      : null
   }
 
   function open(next: Panel) {

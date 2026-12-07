@@ -9,10 +9,14 @@ export async function GET() {
   if (!commerceEnabled()) return Response.json({ enabled: false })
   try {
     const session = await getIronSession<SessionData>(await cookies(), sessionOptions)
-    const addons = checked(await commerceDb().from('web_addons')
-      .select('id,name,price_paise,max_quantity,active').eq('active', true).order('created_at').limit(100))
-    const account = session.userId ? await readCommerceAccount(session.userId) : null
-    return Response.json({ enabled: true, addons, account })
+    const [addons, account] = await Promise.all([
+      commerceDb().from('web_addons').select('id,name,price_paise,max_quantity,active')
+        .eq('active', true).order('created_at').limit(100),
+      session.userId ? readCommerceAccount(session.userId) : null,
+    ])
+    return Response.json({
+      enabled: true, addons: checked(addons), account, customerId: session.userId ?? null,
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('[web-commerce GET]', error)
     return Response.json({ error: 'Store benefits are temporarily unavailable' }, { status: 503 })

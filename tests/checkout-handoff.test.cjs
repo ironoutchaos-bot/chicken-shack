@@ -49,7 +49,8 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       throw new Error(`Unexpected dependency: ${name}`)
     },
   })
-  let props = { soldOutNotice: { enabled: soldOut, style: 'illustrated' }, open: true, onClose() {}, cart, onUpdateQty() {}, onClear() { clears++ }, user, onLoginRequired() { logins++ }, onOrderPlaced() { confirmations++ }, deliveryFee }
+  const noBenefits = { enabled: false, addons: [], account: null, error: false, reload() {}, updateAccount() {} }
+  let props = { benefits: noBenefits, soldOutNotice: { enabled: soldOut, style: 'illustrated' }, open: true, onClose() {}, cart, onUpdateQty() {}, onClear() { clears++ }, user, onLoginRequired() { logins++ }, onOrderPlaced() { confirmations++ }, deliveryFee }
   function render() { cursor = 0; return module.exports.default(props) }
   function all(tree, predicate) { const found = []; function visit(node) { if (!node || typeof node !== 'object') return; if (Array.isArray(node)) return node.forEach(visit); if (predicate(node)) found.push(node); visit(node.props?.children) } visit(tree); return found }
   function text(node) { if (typeof node === 'string' || typeof node === 'number') return String(node); if (Array.isArray(node)) return node.map(text).join(''); return node?.props ? text(node.props.children) : '' }
@@ -63,9 +64,10 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
     await button('Apply').props.onClick()
   }
   async function loadBenefits() {
-    render()
-    for (const effect of effects.slice(0, 2)) effect()
-    await new Promise(resolve => setImmediate(resolve))
+    props = {
+      ...props,
+      benefits: benefitsFail ? { ...noBenefits, error: true } : { ...noBenefits, ...commerce },
+    }
   }
   function control(label) {
     return all(render(), node => node.props?.['aria-label'] === label)[0]
@@ -228,9 +230,9 @@ test('returning customers see a coupon-only code field and a clear referral erro
   assert.ok(app.button('Online'))
 })
 
-test('benefits show loading and a retry on failure while regular checkout stays available', async () => {
+test('benefits load silently and show a retry on failure while regular checkout stays available', async () => {
   const app = checkoutHarness({ commerce: { enabled: true }, benefitsFail: true })
-  assert.match(app.text(app.render()), /Checking add-ons and referral eligibility/)
+  assert.doesNotMatch(app.text(app.render()), /Checking add-ons and referral eligibility/)
   await app.loadBenefits()
   assert.match(app.text(app.render()), /Could not refresh cart benefits/)
   assert.ok(app.button('Retry'))

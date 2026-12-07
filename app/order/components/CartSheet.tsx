@@ -5,7 +5,8 @@ import type { SoldOutNoticeSettings } from '@/lib/sold-out'
 import { useState, useEffect, useRef } from 'react'
 import { X, Minus, Plus, Trash2, ShoppingBag, Loader2, ShieldCheck, Banknote, AlertTriangle, RotateCcw, Tag, CheckCircle2, Gift, LockKeyhole, Wallet } from 'lucide-react'
 import { type CartItem } from '@/lib/supabase-browser'
-import { formatPaise, type CommerceAccount, type WebAddon } from '@/lib/web-commerce-types'
+import { formatPaise } from '@/lib/web-commerce-types'
+import type { CommerceBenefits } from '../useCommerceBenefits'
 import { type AuthUser } from '@/lib/auth-types'
 import type { DeliveryAddress } from './AddressSheet'
 import AddressSheet from './AddressSheetV2'
@@ -22,6 +23,7 @@ interface Props {
   onUpdateQty: (productId: string, qty: number) => void
   onClear: () => void
   user: AuthUser | null
+  benefits: CommerceBenefits
   authLoading?: boolean
   onLoginRequired: () => void
   onOrderPlaced: () => void
@@ -53,7 +55,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, msg: string): Promise<T
 export default function CartSheet({
   soldOutNotice = { enabled: false, style: 'simple' },
   open, onClose, cart, onUpdateQty, onClear,
-  user, authLoading = false, onLoginRequired, onOrderPlaced, savedPincode,
+  user, benefits, authLoading = false, onLoginRequired, onOrderPlaced, savedPincode,
   onDeliveryAddressSaved,
   minOrderAmount = 0, deliveryFee = 0, outOfStockMode = false,
 }: Props) {
@@ -71,51 +73,23 @@ export default function CartSheet({
   const [unitMap,        setUnitMap]        = useState<Record<string, string>>({})
   const [lastAddr,       setLastAddr]       = useState<DeliveryAddress | null>(null)
 
-  const [commerceEnabled, setCommerceEnabled] = useState(false)
-  const [benefitsStatus, setBenefitsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [benefitsAttempt, setBenefitsAttempt] = useState(0)
-  const [addons, setAddons] = useState<WebAddon[]>([])
+  const { enabled: commerceEnabled, addons, account } = benefits
   const [selectedAddons, setSelectedAddons] = useState<Record<string, number>>({})
-  const [account, setAccount] = useState<CommerceAccount | null>(null)
   const [walletSelected, setWalletSelected] = useState(false)
   const [commerceError, setCommerceError] = useState('')
   const [refreshingWallet, setRefreshingWallet] = useState(false)
   const orderAttempt = useRef<{ key: string; requestId: string; payment?: { order_id: string; payment_session_id: string } }>(null)
 
   useEffect(() => {
-    setAccount(null)
     setWalletSelected(false)
   }, [user?.id])
 
   useEffect(() => {
-    if (authLoading) return
-    const controller = new AbortController()
-    fetch('/api/web-commerce', { signal: controller.signal, cache: 'no-store' })
-      .then(async response => {
-        if (!response.ok) throw new Error('Could not load benefits')
-        const data = await response.json()
-        if (controller.signal.aborted) return
-        setCommerceEnabled(data.enabled === true)
-        if (data.enabled) {
-          setAddons(data.addons)
-          setSelectedAddons(current => Object.fromEntries(
-            (data.addons as WebAddon[]).filter(addon => current[addon.id] > 0)
-              .map(addon => [addon.id, Math.min(current[addon.id], addon.max_quantity)]),
-          ))
-          setAccount(data.account)
-        } else {
-          setAddons([])
-          setSelectedAddons({})
-          setAccount(null)
-          setWalletSelected(false)
-        }
-        setBenefitsStatus(data.enabled && user?.id && !data.account ? 'error' : 'ready')
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setBenefitsStatus('error')
-      })
-    return () => controller.abort()
-  }, [open, user?.id, authLoading, benefitsAttempt])
+    setSelectedAddons(current => Object.fromEntries(
+      addons.filter(addon => current[addon.id] > 0)
+        .map(addon => [addon.id, Math.min(current[addon.id], addon.max_quantity)]),
+    ))
+  }, [addons])
 
   async function refreshWallet() {
     setRefreshingWallet(true)
@@ -127,7 +101,7 @@ export default function CartSheet({
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error)
-      setAccount(data.account)
+      if (user) benefits.updateAccount(user.id, data.account)
     } catch {
       setCommerceError('Could not refresh the wallet. Try again shortly.')
     } finally {
@@ -153,7 +127,7 @@ export default function CartSheet({
   const couponApplied = hasAppliedCoupon && couponCartKey === cartKey
 
   const subtotal   = cart.reduce((s, c) => s + c.pricePerKg * c.quantity, 0)
-  const referralApplied = commerceEnabled && couponApplied && /^BFREF-[A-F0-9]{12}$/.test(couponInput.trim())
+  const referralApplied = couponApplied && /^BFREF-[A-F0-9]{12}$/.test(couponInput.trim())
   const addonsPaise = addons.reduce((sum, addon) => sum + addon.price_paise * (selectedAddons[addon.id] ?? 0), 0)
   const discount = couponApplied
     ? referralApplied ? Math.min(couponDiscount, subtotal, Math.max(0, subtotal + deliveryFee + addonsPaise / 100 - 1)) : couponDiscount
@@ -303,7 +277,7 @@ export default function CartSheet({
   }
 
   async function validateCoupon(code: string) {
-    if (commerceEnabled && /^BFREF-[A-F0-9]{12}$/.test(code)) {
+    if (/^BFREF-[A-F0-9]{12}$/.test(code)) {
       const response = await fetch('/api/web-commerce', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
       })
@@ -732,16 +706,10 @@ export default function CartSheet({
                   </div>
                 )}
 
-                {benefitsStatus === 'loading' && addons.length === 0 && (
-                  <p className={styles.addonMeta} role="status">Checking add-ons and referral eligibility…</p>
-                )}
-                {benefitsStatus === 'error' && (
+                {benefits.error && (
                   <div className={styles.coupon}>
                     <p className={styles.error} role="status">Could not refresh cart benefits.</p>
-                    <button type="button" className={styles.apply} onClick={() => {
-                      setBenefitsStatus('loading')
-                      setBenefitsAttempt(current => current + 1)
-                    }}>Retry</button>
+                    <button type="button" className={styles.apply} onClick={benefits.reload}>Retry</button>
                   </div>
                 )}
                 {addons.length > 0 && (

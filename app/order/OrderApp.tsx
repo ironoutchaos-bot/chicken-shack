@@ -11,6 +11,7 @@ import ActiveOrdersTab from './components/ActiveOrdersTab'
 import HistoryTab from './components/HistoryTab'
 import LoginDrawer from './components/LoginDrawer'
 import CartSheet from './components/CartSheet'
+import { useCommerceBenefits } from './useCommerceBenefits'
 import EntryPage from './components/EntryPage'
 import PwaPrompts from './components/PwaPrompts'
 import VisitTracker from './components/VisitTracker'
@@ -22,6 +23,7 @@ export type Tab = 'shop' | 'active' | 'history'
 
 export default function OrderApp() {
   const [user,       setUser]       = useState<AuthUser | null>(null)
+  const benefits = useCommerceBenefits(user?.id)
   const [authLoading, setAuthLoading] = useState(true)  // true until /api/auth/me resolves
   const [activeTab,  setActiveTab]  = useState<Tab>(() => {
     if (typeof window === 'undefined') return 'shop'
@@ -151,6 +153,7 @@ export default function OrderApp() {
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
     setUser(null)
+    benefits.reload()
     setCart([])
     setActiveTab('shop')
   }
@@ -653,6 +656,7 @@ export default function OrderApp() {
           }}
           onSuccess={(u) => {
             setUser(u)
+            benefits.reload()
             setLoginOpen(false)
             // Navigate to the tab the user originally tapped
             if (pendingTab) { setActiveTab(pendingTab); setPendingTab(null) }
@@ -667,6 +671,7 @@ export default function OrderApp() {
           onUpdateQty={updateCartQty}
           onClear={clearCart}
           user={user}
+          benefits={benefits}
           authLoading={authLoading}
           onLoginRequired={() => { if (!authLoading) { setCartOpen(false); setLoginOpen(true) } }}
           savedPincode={pincode ?? undefined}
@@ -678,6 +683,7 @@ export default function OrderApp() {
             setAreaName(addr.streetAddress || 'Saved address')
           }}
           onOrderPlaced={() => {
+            benefits.reload()
             clearCart()
             setCartOpen(false)
             setActiveTab('active')

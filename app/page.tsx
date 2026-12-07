@@ -29,6 +29,7 @@ import { UNIT_LABEL } from "@/lib/units";
 import LoginDrawer from "@/app/order/components/LoginDrawer";
 import CommerceProfile from "@/app/order/components/CommerceProfile";
 import CartSheet from "@/app/order/components/CartSheet";
+import { useCommerceBenefits } from "@/app/order/useCommerceBenefits";
 import BannerCarousel from "@/app/order/components/BannerCarousel";
 import VisitTracker from "@/app/order/components/VisitTracker";
 import PieceSizeSheet from "@/app/order/components/PieceSizeSheet";
@@ -1527,6 +1528,7 @@ const testimonials = [
 export default function Home() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const benefits = useCommerceBenefits(user?.id);
   const [authLoading, setAuthLoading] = useState(true);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -2023,6 +2025,7 @@ export default function Home() {
       if (!response.ok) throw new Error("Could not sign out");
       setProfileMenuOpen(false);
       setUser(null);
+      benefits.reload();
       setCart([]);
     } catch (err) {
       console.error("Logout failed:", err);
@@ -2176,7 +2179,7 @@ export default function Home() {
                   <History size={16} />
                   My Orders
                 </button>
-                <CommerceProfile key={user.id} menuOpen={profileMenuOpen} />
+                <CommerceProfile key={user.id} menuOpen={profileMenuOpen} benefits={benefits} />
                 <button
                   type="button"
                   className="nav-profile-action sign-out"
@@ -3116,6 +3119,7 @@ export default function Home() {
         }}
         onSuccess={(u) => {
           setUser(u);
+          benefits.reload();
           setLoginOpen(false);
           if (ordersAfterLoginRef.current) {
             ordersAfterLoginRef.current = false;
@@ -3132,6 +3136,7 @@ export default function Home() {
         onUpdateQty={updateCartQty}
         onClear={clearCart}
         user={user}
+        benefits={benefits}
         authLoading={authLoading}
         onLoginRequired={() => {
           if (!authLoading) {
@@ -3148,6 +3153,7 @@ export default function Home() {
           setAreaName(addr.streetAddress || "Saved address");
         }}
         onOrderPlaced={() => {
+          benefits.reload();
           clearCart();
           setCartOpen(false);
         }}
