@@ -1,6 +1,6 @@
 'use client'
 
-import { Gift, Wallet, X } from 'lucide-react'
+import { Gift, MessageCircle, Wallet, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatPaise, type CommerceAccount } from '@/lib/web-commerce-types'
@@ -12,6 +12,7 @@ export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const [feedback, setFeedback] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
+  const messagePreview = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -35,16 +36,17 @@ export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
     setFeedback('')
   }
 
-  async function share(code: string, discount: number) {
-    const text = `Use my Bluru Fresh referral code ${code} for ${formatPaise(discount)} off your first order.`
+  const invitation = account.code && typeof window !== 'undefined'
+    ? `Get ${formatPaise(account.settings.discount_paise)} off your first eligible Bluru Fresh order. Enter my referral code ${account.code} in your cart before checkout.\n\nShop at ${window.location.origin}`
+    : ''
+
+  async function copyInvitation() {
     try {
-      if (navigator.share) await navigator.share({ title: 'Bluru Fresh', text, url: window.location.origin })
-      else {
-        await navigator.clipboard.writeText(`${text} ${window.location.origin}`)
-        setFeedback('Invitation copied')
-      }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setFeedback('Could not share the code. Copy it to share manually.')
+      await navigator.clipboard.writeText(invitation)
+      setFeedback('Invitation copied')
+    } catch {
+      if (messagePreview.current) messagePreview.current.open = true
+      setFeedback('Select the invitation below to copy it.')
     }
   }
 
@@ -94,8 +96,18 @@ export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
                           } catch { setFeedback('Select and copy the code above.') }
                         }}>Copy code</button>
                     </div>
-                    <button type="button" className="mt-2 w-full rounded-xl bg-[#60079d] p-2.5 text-sm font-bold text-white"
-                      onClick={() => share(account.code!, account.settings.discount_paise)}>Share code ↗</button>
+                    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                      <a href={`https://wa.me/?text=${encodeURIComponent(invitation)}`} target="_blank" rel="noopener noreferrer"
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#146b43] px-2 text-center text-xs font-bold text-white no-underline">
+                        <MessageCircle size={15} aria-hidden="true" /> Share on WhatsApp
+                      </a>
+                      <button type="button" className="min-h-[42px] rounded-xl border-0 bg-[#efe4f5] px-3 text-xs font-bold text-[#60079d]"
+                        onClick={copyInvitation}>Copy invitation</button>
+                    </div>
+                    <details ref={messagePreview} className="mt-2 text-xs text-[#6b5744]">
+                      <summary className="cursor-pointer py-1 font-semibold">Preview message</summary>
+                      <p className="mt-1 select-text whitespace-pre-wrap break-words rounded-xl bg-white p-3 leading-relaxed">{invitation}</p>
+                    </details>
                   </>
                 ) : <p className="my-3 text-sm">The referral program is paused.</p>}
                 {feedback && <p role="status" className="mt-2 text-xs text-[#60079d]">{feedback}</p>}
