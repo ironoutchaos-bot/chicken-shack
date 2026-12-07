@@ -494,7 +494,7 @@ export default function CartSheet({
       setPayStep('Redirecting to payment…')
       // Use Cashfree SDK to redirect — ensures session state is set up correctly
       const { load } = await import('@cashfreepayments/cashfree-js')
-      const cashfree = await load({ mode: process.env.NEXT_PUBLIC_CASHFREE_ENV === 'sandbox' ? 'sandbox' : 'production' })
+      const cashfree = await load({ mode: 'production' })
       await cashfree.checkout({
         paymentSessionId: payment_session_id,
         redirectTarget: '_self',

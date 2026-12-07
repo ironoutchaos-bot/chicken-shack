@@ -32,8 +32,7 @@ export async function cashfreeOrder(id: string) {
   const appId = process.env.CASHFREE_APP_ID
   const secret = process.env.CASHFREE_SECRET_KEY
   if (!appId || !secret || !/^cf_[a-zA-Z0-9_-]+$/.test(id)) return null
-  const base = process.env.CASHFREE_ENV === 'sandbox' ? 'https://sandbox.cashfree.com' : 'https://api.cashfree.com'
-  const response = await fetch(base + '/pg/orders/' + encodeURIComponent(id), {
+  const response = await fetch('https://api.cashfree.com/pg/orders/' + encodeURIComponent(id), {
     headers: { 'x-client-id': appId, 'x-client-secret': secret, 'x-api-version': '2023-08-01' },
     signal: AbortSignal.timeout(8000),
     cache: 'no-store',
