@@ -27,7 +27,9 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
       const body = options.body ? JSON.parse(options.body) : null
       requests.push({ url, body })
       if (url === '/api/web-commerce' && !body) return response(commerce)
-      if (url === '/api/web-commerce' && body?.code) return response({ valid: true, discount: 100, label: 'Referral' })
+      if (url === '/api/web-commerce' && body?.code) return response(commerce?.account?.referralEligible === false
+        ? { valid: false, error: 'You’ve already placed an order. Referral discounts are only available on your first order.' }
+        : { valid: true, discount: 100, label: 'Referral' })
       if (url === '/api/coupon/validate' && couponResponses.length) return couponResponses.shift()
       if (url === '/api/coupon/validate') return response({ valid: true, discount: 188, label: 'Buy 1 Get 1 Free', freeItems: [{ productId: 'curry-500', quantity: 1 }] })
       if (url === '/api/cashfree/create-order') return response({ order_id: 'cf-test', payment_session_id: 'session-test' })
@@ -214,11 +216,14 @@ test('cart applies server-designated referrals and includes selected add-ons in 
 })
 
 
-test('returning customers see a coupon-only code field after their first confirmed order', async () => {
+test('returning customers see a coupon-only code field and a clear referral error', async () => {
   const app = checkoutHarness({
     commerce: { enabled: true, addons: [], account: { balancePaise: 0, activity: [], referralEligible: false } },
   })
   await app.loadBenefits()
   const fields = app.all(app.render(), node => node.type === 'input' && node.props.placeholder)
   assert.equal(fields[0].props.placeholder, 'Enter coupon code')
+  await app.coupon('BFREF-123456789ABC')
+  assert.match(app.text(app.render()), /You’ve already placed an order/)
+  assert.ok(app.button('Online'))
 })

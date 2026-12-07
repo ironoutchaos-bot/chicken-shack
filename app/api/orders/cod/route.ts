@@ -24,7 +24,7 @@ import { cookies } from 'next/headers'
 import { sessionOptions, type SessionData } from '@/lib/session'
 import { calculateCouponDiscount, type CouponCartItem } from '@/lib/coupon-discount'
 import { couponUnavailableMessage, loadCoupon, loadCouponDeliveryFee, loadCouponUsage } from '@/lib/coupon-settings'
-import { cashfreeOrder, commerceDb, commerceEnabled, referralCodePattern, releaseExpiredPayments, uuidPattern } from '@/lib/web-commerce'
+import { cashfreeOrder, commerceDb, commerceEnabled, commerceErrorMessage, referralCodePattern, releaseExpiredPayments, uuidPattern } from '@/lib/web-commerce'
 import { validateBogoPrices, verifyWebCartPrices } from '@/lib/coupon-catalog'
 import { notifyDriverAssignment, notifyAllDrivers } from '@/lib/push-notify'
 import { sendOrderConfirmationOnce, summarizeItems } from '@/lib/aisensy'
@@ -368,7 +368,7 @@ export async function POST(req: NextRequest) {
       })
       if (error) {
         if (error.code === 'P0001' || error.code === '23505') return NextResponse.json({
-          error: error.code === 'P0001' ? error.message : 'That payment session is already in use',
+          error: error.code === 'P0001' ? commerceErrorMessage(error.message) : 'That payment session is already in use',
         }, { status: 409 })
         throw error
       }

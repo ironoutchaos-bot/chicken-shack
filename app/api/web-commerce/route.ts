@@ -2,7 +2,7 @@ import { cookies } from 'next/headers'
 import { getIronSession } from 'iron-session'
 import { sessionOptions, type SessionData } from '@/lib/session'
 import {
-  checked, commerceDb, commerceEnabled, readCommerceAccount, referralCodePattern, releaseExpiredPayments,
+  checked, commerceDb, commerceEnabled, commerceErrorMessage, readCommerceAccount, referralCodePattern, releaseExpiredPayments,
 } from '@/lib/web-commerce'
 
 export async function GET() {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     if (!referralCodePattern.test(code)) return Response.json({ valid: false, error: 'Invalid referral code' })
     await releaseExpiredPayments(session.userId)
     const { data, error } = await commerceDb().rpc('web_referral_offer', { customer: session.userId, entered_code: code })
-    if (error?.code === 'P0001') return Response.json({ valid: false, error: error.message })
+    if (error?.code === 'P0001') return Response.json({ valid: false, error: commerceErrorMessage(error.message) })
     if (error) throw error
     return Response.json({ valid: true, discount: data.discount_paise / 100, label: 'Referral' })
   } catch (error) {

@@ -5,6 +5,13 @@ export const commerceEnabled = () => process.env.WEB_COMMERCE_ENABLED === 'true'
 export const referralCodePattern = /^BFREF-[A-F0-9]{12}$/
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+export function commerceErrorMessage(message: string) {
+  if (message === 'Referral codes are available on your first order only') {
+    return 'You’ve already placed an order. Referral discounts are only available on your first order.'
+  }
+  return message
+}
+
 export function commerceDb() {
   const db = getSupabaseAdmin()
   if (!db) throw new Error('Store benefits are temporarily unavailable')
