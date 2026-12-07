@@ -9,27 +9,44 @@ type Panel = 'referrals' | 'wallet'
 
 export default function CommerceProfile({ menuOpen }: { menuOpen: boolean }) {
   const [account, setAccount] = useState<CommerceAccount | null>(null)
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [attempt, setAttempt] = useState(0)
   const [panel, setPanel] = useState<Panel | null>(null)
   const [feedback, setFeedback] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const messagePreview = useRef<HTMLDetailsElement>(null)
 
   useEffect(() => {
-    if (!menuOpen) return
     const controller = new AbortController()
-    fetch('/api/web-commerce', { signal: controller.signal })
-      .then(response => response.json())
-      .then(data => setAccount(data.account ?? null))
-      .catch(() => {})
+    fetch('/api/web-commerce', { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error('Could not load benefits')
+        const data = await response.json()
+        if (data.enabled && !data.account) throw new Error('Account unavailable')
+        setAccount(data.account ?? null)
+        setLoadState('ready')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadState('error')
+      })
     return () => controller.abort()
-  }, [menuOpen])
+  }, [attempt])
 
   useEffect(() => {
     const element = dialog.current
     if (panel && element && !element.open) element.showModal()
   }, [panel])
 
-  if (!account) return null
+  if (!account) {
+    if (loadState === 'loading') return <p className="nav-profile-action" role="status">Loading benefits…</p>
+    if (loadState === 'error') return (
+      <button type="button" className="nav-profile-action" onClick={() => {
+        setLoadState('loading')
+        setAttempt(current => current + 1)
+      }}>Retry loading benefits</button>
+    )
+    return null
+  }
 
   function open(next: Panel) {
     setPanel(next)

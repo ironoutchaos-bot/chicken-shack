@@ -2019,7 +2019,8 @@ export default function Home() {
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not sign out");
       setProfileMenuOpen(false);
       setUser(null);
       setCart([]);
@@ -2148,6 +2149,8 @@ export default function Home() {
             <button
               type="button"
               className={`nav-auth-btn${user ? " signed-in" : ""}`}
+              disabled={authLoading}
+              aria-busy={authLoading}
               onClick={
                 user
                   ? () => setProfileMenuOpen((open) => !open)
@@ -2159,8 +2162,8 @@ export default function Home() {
             >
               Profile
             </button>
-            {user && profileMenuOpen && (
-              <div className="nav-profile-menu">
+            {user && (
+              <div className="nav-profile-menu" hidden={!profileMenuOpen}>
                 <div className="nav-profile-summary">
                   <strong>{user.name || "B'LURU Fresh Customer"}</strong>
                   <span>+91 {user.phone}</span>
@@ -2173,7 +2176,7 @@ export default function Home() {
                   <History size={16} />
                   My Orders
                 </button>
-                <CommerceProfile menuOpen={profileMenuOpen} />
+                <CommerceProfile key={user.id} menuOpen={profileMenuOpen} />
                 <button
                   type="button"
                   className="nav-profile-action sign-out"

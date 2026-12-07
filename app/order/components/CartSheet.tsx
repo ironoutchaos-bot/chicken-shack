@@ -72,6 +72,8 @@ export default function CartSheet({
   const [lastAddr,       setLastAddr]       = useState<DeliveryAddress | null>(null)
 
   const [commerceEnabled, setCommerceEnabled] = useState(false)
+  const [benefitsStatus, setBenefitsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [benefitsAttempt, setBenefitsAttempt] = useState(0)
   const [addons, setAddons] = useState<WebAddon[]>([])
   const [selectedAddons, setSelectedAddons] = useState<Record<string, number>>({})
   const [account, setAccount] = useState<CommerceAccount | null>(null)
@@ -81,11 +83,18 @@ export default function CartSheet({
   const orderAttempt = useRef<{ key: string; requestId: string; payment?: { order_id: string; payment_session_id: string } }>(null)
 
   useEffect(() => {
-    if (!open) return
+    setAccount(null)
+    setWalletSelected(false)
+  }, [user?.id])
+
+  useEffect(() => {
+    if (authLoading) return
     const controller = new AbortController()
-    fetch('/api/web-commerce', { signal: controller.signal })
-      .then(response => response.json())
-      .then(data => {
+    fetch('/api/web-commerce', { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error('Could not load benefits')
+        const data = await response.json()
+        if (controller.signal.aborted) return
         setCommerceEnabled(data.enabled === true)
         if (data.enabled) {
           setAddons(data.addons)
@@ -100,10 +109,13 @@ export default function CartSheet({
           setAccount(null)
           setWalletSelected(false)
         }
+        setBenefitsStatus(data.enabled && user?.id && !data.account ? 'error' : 'ready')
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!controller.signal.aborted) setBenefitsStatus('error')
+      })
     return () => controller.abort()
-  }, [open, user?.id])
+  }, [open, user?.id, authLoading, benefitsAttempt])
 
   async function refreshWallet() {
     setRefreshingWallet(true)
@@ -134,7 +146,7 @@ export default function CartSheet({
   const couponInputRef    = useRef<HTMLInputElement>(null)
   const checkoutOpenedRef = useRef(false)
 
-  const showReferralCode = commerceEnabled && (!user || account?.referralEligible !== false)
+  const showReferralCode = commerceEnabled && (!user || (account?.settings.enabled && account.referralEligible))
   const cartKey = JSON.stringify([cart, deliveryFee])
   const currentCartKey = useRef(cartKey)
   currentCartKey.current = cartKey
@@ -720,6 +732,18 @@ export default function CartSheet({
                   </div>
                 )}
 
+                {benefitsStatus === 'loading' && addons.length === 0 && (
+                  <p className={styles.addonMeta} role="status">Checking add-ons and referral eligibility…</p>
+                )}
+                {benefitsStatus === 'error' && (
+                  <div className={styles.coupon}>
+                    <p className={styles.error} role="status">Could not refresh cart benefits.</p>
+                    <button type="button" className={styles.apply} onClick={() => {
+                      setBenefitsStatus('loading')
+                      setBenefitsAttempt(current => current + 1)
+                    }}>Retry</button>
+                  </div>
+                )}
                 {addons.length > 0 && (
                   <div className={styles.addons} role="region" aria-label="Optional add-ons">
                     <h3 className={styles.sectionTitle}><Gift size={15} /> Optional add-ons</h3>

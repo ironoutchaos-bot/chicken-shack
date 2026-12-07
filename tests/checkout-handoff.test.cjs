@@ -5,7 +5,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 const ts = require('typescript')
 
-function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], soldOut = false, commerce = null, user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
+function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quantity = 2, deliveryFee = 30, couponResponses = [], soldOut = false, commerce = null, benefitsFail = false, user = { id: 'test-user', name: 'Test Customer', phone: '9000000000' } } = {}) {
   let cursor = 0, clears = 0, confirmations = 0, logins = 0, gatewayCalls = 0
   const slots = [], requests = [], effects = [], storage = new Map()
   const cart = [{ productId: 'curry-500', name: 'Curry Cut', pricePerKg: packPrice, quantity, imageUrl: null, weightPerUnit: 500, unit: 'g', pieceSize: 'Small', itemNote: 'Cut preference test' }]
@@ -26,7 +26,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
     fetch: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : null
       requests.push({ url, body })
-      if (url === '/api/web-commerce' && !body) return response(commerce)
+      if (url === '/api/web-commerce' && !body) return response(commerce, !benefitsFail)
       if (url === '/api/web-commerce' && body?.code) return response(commerce?.account?.referralEligible === false
         ? { valid: false, error: 'You’ve already placed an order. Referral discounts are only available on your first order.' }
         : { valid: true, discount: 100, label: 'Referral' })
@@ -64,7 +64,7 @@ function checkoutHarness({ mode = 'cod', failSave = false, packPrice = 188, quan
   }
   async function loadBenefits() {
     render()
-    effects[0]()
+    for (const effect of effects.slice(0, 2)) effect()
     await new Promise(resolve => setImmediate(resolve))
   }
   function control(label) {
@@ -198,7 +198,7 @@ test('cart applies server-designated referrals and includes selected add-ons in 
   const app = checkoutHarness({
     packPrice: 209, quantity: 1, deliveryFee: 0,
     commerce: {
-      enabled: true, account: { balancePaise: 0, activity: [] },
+      enabled: true, account: { balancePaise: 0, activity: [], referralEligible: true, settings: { enabled: true } },
       addons: [{ id: addonId, name: 'Broth bones', price_paise: 1000, max_quantity: 1 }],
     },
   })
@@ -218,7 +218,7 @@ test('cart applies server-designated referrals and includes selected add-ons in 
 
 test('returning customers see a coupon-only code field and a clear referral error', async () => {
   const app = checkoutHarness({
-    commerce: { enabled: true, addons: [], account: { balancePaise: 0, activity: [], referralEligible: false } },
+    commerce: { enabled: true, addons: [], account: { balancePaise: 0, activity: [], referralEligible: false, settings: { enabled: true } } },
   })
   await app.loadBenefits()
   const fields = app.all(app.render(), node => node.type === 'input' && node.props.placeholder)
@@ -226,4 +226,13 @@ test('returning customers see a coupon-only code field and a clear referral erro
   await app.coupon('BFREF-123456789ABC')
   assert.match(app.text(app.render()), /You’ve already placed an order/)
   assert.ok(app.button('Online'))
+})
+
+test('benefits show loading and a retry on failure while regular checkout stays available', async () => {
+  const app = checkoutHarness({ commerce: { enabled: true }, benefitsFail: true })
+  assert.match(app.text(app.render()), /Checking add-ons and referral eligibility/)
+  await app.loadBenefits()
+  assert.match(app.text(app.render()), /Could not refresh cart benefits/)
+  assert.ok(app.button('Retry'))
+  assert.equal(app.button('Cash on Delivery').props.disabled, false)
 })
