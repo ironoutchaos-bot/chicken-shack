@@ -3065,6 +3065,9 @@ export default function Home() {
               <Link href="/legal/privacy">Privacy Policy</Link>
             </li>
             <li>
+              <Link href="/legal/delete-account">Delete Account</Link>
+            </li>
+            <li>
               <Link href="/legal/terms">Terms of Service</Link>
             </li>
             <li>

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 
 export const metadata: Metadata = {
   title: "Privacy Policy | B'LURU Fresh",
@@ -11,6 +12,11 @@ export default function PrivacyPage() {
       <div style={S.badge}>Legal</div>
       <h1 style={S.h1}>Privacy Policy</h1>
       <p style={S.effective}>Effective Date: May 12, 2026</p>
+
+      <div style={{ ...S.contactBox, marginBottom: '1.5rem' }}>
+        <p><strong>Want to delete your Bluru Fresh account?</strong></p>
+        <p>Follow the instructions on our <Link href="/legal/delete-account" style={{ ...S.link, textDecoration: 'underline' }}>account deletion page</Link> to request deletion of your account and associated data.</p>
+      </div>
 
       <Section title="1. Introduction">
         <p>B&apos;LURU Fresh (&ldquo;Company&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;), operated by The Chicken Shack, is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your personal information when you use our website <a href="https://www.blurufresh.com" style={S.link}>www.blurufresh.com</a> and our ordering platform (collectively, the &ldquo;Platform&rdquo;).</p>

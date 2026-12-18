@@ -16,6 +16,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.3,
     },
     {
+      url: 'https://www.blurufresh.com/legal/delete-account',
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
+      priority: 0.3,
+    },
+    {
       url: 'https://www.blurufresh.com/legal/terms',
       lastModified: new Date(),
       changeFrequency: 'monthly',

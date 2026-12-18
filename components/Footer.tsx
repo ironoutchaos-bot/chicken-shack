@@ -56,6 +56,7 @@ export default function Footer() {
           <span>© {new Date().getFullYear()} The Chicken Shack. All rights reserved.</span>
           <div className="footer-legal">
             <Link href="/legal/privacy" id="footer-privacy">Privacy Policy</Link>
+            <Link href="/legal/delete-account" id="footer-delete-account">Delete Account</Link>
             <Link href="/legal/terms"   id="footer-terms">Terms of Service</Link>
             <Link href="/legal/refund"  id="footer-refund">Refund Policy</Link>
           </div>
