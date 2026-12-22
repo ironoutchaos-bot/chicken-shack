@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic'
+import { scheduleFilmCancellation } from '@/lib/mobile-push'
 
 import { after, NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/admin-session'
@@ -94,7 +95,8 @@ export async function PATCH(
 
     // Notify customer if status changed
     if (body.order_status && userId) {
-      notifyUserOrderStatus(userId, body.order_status, id).catch(() => {})
+      if (body.order_status === 'cancelled') scheduleFilmCancellation(userId, id)
+      else notifyUserOrderStatus(userId, body.order_status, id).catch(() => {})
     }
 
     // Notify driver if they were just assigned
@@ -167,6 +169,7 @@ export async function DELETE(
     }
 
     const updated = await res.json().catch(() => [])
+    if (updated?.[0]?.user_id) scheduleFilmCancellation(updated[0].user_id, id)
     return NextResponse.json({ ok: true, deleted_at: deletedAt, order: updated?.[0] ?? null })
   } catch (err) {
     console.error('[orders DELETE]', err)

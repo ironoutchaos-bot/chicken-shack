@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic'
+import { scheduleFilmCancellation } from '@/lib/mobile-push'
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getIronSession } from 'iron-session'
@@ -32,7 +33,7 @@ export async function POST(
           'apikey':        SUPA_SRV(),
           'Authorization': `Bearer ${SUPA_SRV()}`,
           'Content-Type':  'application/json',
-          'Prefer':        'return=minimal',
+          'Prefer':        'return=representation',
         },
         body: JSON.stringify({ order_status: 'cancelled', updated_at: new Date().toISOString() }),
       }
@@ -44,6 +45,7 @@ export async function POST(
       return NextResponse.json({ error: 'Failed to cancel order' }, { status: 500 })
     }
 
+    if ((await res.json())?.length) scheduleFilmCancellation(session.userId, orderId)
     return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('[orders cancel] Unexpected error:', err)

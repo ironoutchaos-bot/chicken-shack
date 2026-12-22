@@ -13,8 +13,13 @@ type PushJob = {
 }
 type Device = { token: string; recipient_id: string }
 export type MobilePushInput = Omit<PushJob, 'id' | 'attempts'>
-let access: { value: string; expires: number } | undefined
-let accessRequest: Promise<string> | undefined
+type Sender = {
+  access?: { value: string; expires: number }
+  pending?: Promise<string>
+}
+const defaultSender: Sender = {}
+const filmSender: Sender = {}
+const filmPrefix = 'bluru-test/'
 function configured() {
   return (
     process.env.MOBILE_PUSH_ENABLED === 'true' &&
@@ -41,15 +46,23 @@ async function db<T>(path: string, init: RequestInit = {}): Promise<T> {
   const raw = await result.text()
   return (raw ? JSON.parse(raw) : undefined) as T
 }
-async function bearer() {
-  if (access && access.expires > Date.now()) return access.value
-  if (accessRequest) return accessRequest
-  accessRequest = (async () => {
-    const account = JSON.parse(
-      process.env.FIREBASE_SERVICE_ACCOUNT_JSON ?? '{}'
-    ) as { client_email?: string; private_key?: string; project_id?: string }
-    if (!account.client_email || !account.private_key || !account.project_id)
-      throw new Error('mobile-push-service-account-invalid')
+function serviceAccount(film: boolean) {
+  const raw = film
+    ? process.env.FILM_FIREBASE_SERVICE_ACCOUNT_JSON
+    : process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+  if (!raw) throw new Error('mobile-push-service-account-missing')
+  const account = JSON.parse(raw) as { client_email: string; private_key: string; project_id: string }
+  if (!account.client_email || !account.private_key || !account.project_id ||
+      (film && account.project_id !== 'bluru-test')) {
+    throw new Error('mobile-push-service-account-invalid')
+  }
+  return account
+}
+
+async function bearer(sender: Sender, account: ReturnType<typeof serviceAccount>) {
+  if (sender.access && sender.access.expires > Date.now()) return sender.access.value
+  if (sender.pending) return sender.pending
+  sender.pending = (async () => {
     const now = Math.floor(Date.now() / 1000)
     const encoded = (value: unknown) =>
       Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -79,18 +92,26 @@ async function bearer() {
       expires_in?: number
     }
     if (!data.access_token) throw new Error('mobile-push-oauth-invalid')
-    access = {
+    sender.access = {
       value: data.access_token,
       expires: Date.now() + (data.expires_in ?? 3600) * 1000 - 120000,
     }
     return data.access_token
   })()
   try {
-    return await accessRequest
+    return await sender.pending
   } finally {
-    accessRequest = undefined
+    sender.pending = undefined
   }
 }
+export function scheduleFilmCancellation(userId: string, orderId: string) {
+  scheduleMobilePush({
+    event_key: `order:${orderId}:cancelled:${userId}`,
+    role: 'customer', recipient_id: userId, order_id: orderId,
+    kind: 'order_status', title: 'Order cancelled', body: 'Your order was cancelled.',
+  })
+}
+
 export function scheduleMobilePush(input: MobilePushInput) {
   if (!configured()) return
   // Request lifetime is extended by Next after; persisted events survive subsequent send failures.
@@ -174,9 +195,6 @@ export async function drainMobilePush(limit = 10) {
         continue
       }
       let hasReceipt = seen.size > 0
-      const account = JSON.parse(
-        process.env.FIREBASE_SERVICE_ACCOUNT_JSON!
-      ) as { project_id: string }
       // Bound concurrency to keep provider/worker load predictable.
       for (let offset = 0; offset < devices.length; offset += 8) {
         if (Date.now() >= deadline) throw new Error('mobile-push-worker-budget')
@@ -184,6 +202,12 @@ export async function drainMobilePush(limit = 10) {
           devices.slice(offset, offset + 8).map(async (device) => {
             const hash = createHash('sha256').update(device.token).digest('hex')
             if (seen.has(hash)) return
+            // Film registrations are namespaced so the same buyer can use both builds.
+            const film = job.role === 'customer' && device.token.startsWith(filmPrefix)
+            const status = job.kind === 'order_status' ? job.event_key.split(':')[2] : undefined
+            if (!film && status === 'cancelled') return
+            const account = serviceAccount(film)
+            const sender = film ? filmSender : defaultSender
             const result = await fetch(
               `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(
                 account.project_id
@@ -191,15 +215,16 @@ export async function drainMobilePush(limit = 10) {
               {
                 method: 'POST',
                 headers: {
-                  Authorization: `Bearer ${await bearer()}`,
+                  Authorization: `Bearer ${await bearer(sender, account)}`,
                   'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
                   message: {
-                    token: device.token,
-                    notification: { title: job.title, body: job.body },
+                    token: film ? device.token.slice(filmPrefix.length) : device.token,
+                    notification: film ? undefined : { title: job.title, body: job.body },
                     data: {
                       eventId: job.id,
+                      ...(film ? { status, title: job.title, body: job.body } : {}),
                       orderId: job.order_id,
                       role: job.role,
                       type: job.kind,
@@ -208,7 +233,7 @@ export async function drainMobilePush(limit = 10) {
                     android: {
                       priority: 'HIGH',
                       ttl: job.role === 'driver' ? '600s' : '86400s',
-                      notification: {
+                      notification: film ? undefined : {
                         channel_id:
                           job.role === 'driver' ? 'deliveries_reward_v1' : 'orders',
                         ...(job.role === 'driver' ? { sound: 'partner_reward' } : {}),
@@ -238,7 +263,7 @@ export async function drainMobilePush(limit = 10) {
                 )
                 return
               }
-              if (result.status === 401) access = undefined
+              if (result.status === 401) sender.access = undefined
               throw new Error(`mobile-push-fcm-${result.status}`)
             }
             await db('mobile_push_receipts?on_conflict=event_id,token_hash', {
