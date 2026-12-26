@@ -56,4 +56,6 @@ test('Premium order events use only buyer credentials and one data-only message 
   assert.deepEqual(messages.filter(m=>m.token === 'standard').map(m=>m.android.notification.channel_id),
     ['orders','orders','orders'])
   assert.equal(messages.find(m=>m.token === 'driver').android.notification.sound,'partner_reward')
+  assert.ok(messages.filter(m=>m.token === 'standard').every(m=>m.apns.payload.aps.sound === 'buyer_doorbell.wav' && m.apns.payload.aps.category === 'order'))
+  assert.ok(messages.filter(m=>m.token !== 'standard').every(m=>!m.apns))
 })

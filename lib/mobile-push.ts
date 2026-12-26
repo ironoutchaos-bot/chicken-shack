@@ -241,6 +241,11 @@ export async function drainMobilePush(limit = 10) {
                         icon: 'ic_stat_bluru',
                       },
                     },
+                    // iPhones stay silent unless the message itself asks for a sound. An app
+                    // without this one plays the ordinary sound instead.
+                    ...(job.role === 'customer' && !film
+                      ? { apns: { payload: { aps: { sound: 'buyer_doorbell.wav', category: 'order' } } } }
+                      : {}),
                   },
                 }),
                 signal: AbortSignal.timeout(8000),
