@@ -179,6 +179,7 @@ export async function drainMobilePush(limit = 10) {
         skipped++
         continue
       }
+      if (job.role === 'customer' && job.kind === 'order_status') await moveLiveCards(job)
       const devices = await db<Device[]>(
         `mobile_push_devices?select=token,recipient_id&role=eq.${
           job.role
@@ -309,6 +310,55 @@ export async function drainMobilePush(limit = 10) {
     }
   }
   return { configured: true, accepted, failed, skipped }
+}
+const cardSteps: Record<string, number> = { placed: 0, packed: 1, on_the_way: 2, delivered: 3 }
+/** Moves the iPhone's live order card. It must never hold up or fail the ordinary notification. */
+async function moveLiveCards(job: PushJob) {
+  try {
+    const status = job.event_key.split(':')[2]
+    const step = cardSteps[status]
+    if (step === undefined && status !== 'cancelled') return
+    const where = `mobile_live_cards?order_id=eq.${encodeURIComponent(job.order_id)}&user_id=eq.${encodeURIComponent(job.recipient_id ?? '')}`
+    const cards = await db<{ device_token: string; card_token: string; arrives_at: string | null }[]>(
+      `${where}&select=device_token,card_token,arrives_at&limit=8`
+    )
+    if (!cards.length) return
+    const account = serviceAccount(false)
+    const access = await bearer(defaultSender, account)
+    const now = Math.floor(Date.now() / 1000)
+    const over = step === undefined || step === 3
+    const sent = await Promise.allSettled(cards.map(async (card) => {
+      const result = await fetch(
+        `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.project_id)}/messages:send`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: {
+            token: card.device_token,
+            apns: {
+              live_activity_token: card.card_token,
+              headers: { 'apns-priority': '10' },
+              payload: { aps: {
+                timestamp: now,
+                event: over ? 'end' : 'update',
+                'content-state': { step: step ?? 0, ...(step === 3 ? { at: now } : {}) },
+                ...(over
+                  ? { 'dismissal-date': step === 3 ? now + 600 : now }
+                  : card.arrives_at ? { 'stale-date': Math.floor(Date.parse(card.arrives_at) / 1000) } : {}),
+              } },
+            },
+          } }),
+          signal: AbortSignal.timeout(8000),
+        }
+      )
+      if (!result.ok) throw new Error(`live-card-fcm-${result.status}`)
+    }))
+    const failed = sent.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
+    if (over) await db(where, { method: 'DELETE', headers: { Prefer: 'return=minimal' } })
+  } catch (error) {
+    console.error('[live card]', error instanceof Error ? error.message : 'failed')
+  }
 }
 async function closeJob(id: string, outcome: string | null = null) {
   await db(`mobile_push_outbox?id=eq.${id}`, {
