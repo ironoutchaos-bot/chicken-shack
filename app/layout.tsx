@@ -8,6 +8,7 @@ import {
 } from "next/font/google";
 import { AuthProvider } from "@/context/AuthContext";
 import StorefrontAnalytics from "@/components/StorefrontAnalytics";
+import PaymentReturn from "@/components/PaymentReturn";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
@@ -527,6 +528,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         </noscript>
         {/* End Google Tag Manager (noscript) */}
         <AuthProvider>{children}</AuthProvider>
+        <PaymentReturn />
         <StorefrontAnalytics />
       </body>
     </html>
