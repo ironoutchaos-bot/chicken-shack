@@ -421,7 +421,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (order?.id && order.customer_phone && (order.payment_status === 'cod' || order.payment_status === 'paid')) {
-      await sendOrderConfirmationOnce({
+      // The order is already saved. The customer should not wait for WhatsApp to answer.
+      after(() => sendOrderConfirmationOnce({
         phone: order.customer_phone,
         name: order.customer_name || 'Customer',
         orderId: order.id,
@@ -429,7 +430,7 @@ export async function POST(req: NextRequest) {
         total: order.total_amount,
         paymentMode: order.payment_status === 'cod' ? 'COD' : 'PREPAID',
         address: order.delivery_address,
-      })
+      }))
     }
 
     return NextResponse.json({ id: order.id }, { status: 201 })
