@@ -11,11 +11,11 @@ export default function PrivacyPage() {
     <article style={S.article}>
       <div style={S.badge}>Legal</div>
       <h1 style={S.h1}>Privacy Policy</h1>
-      <p style={S.effective}>Effective Date: May 12, 2026</p>
+      <p style={S.effective}>Effective Date: December 28, 2026</p>
 
       <div style={{ ...S.contactBox, marginBottom: '1.5rem' }}>
         <p><strong>Want to delete your Bluru Fresh account?</strong></p>
-        <p>Follow the instructions on our <Link href="/legal/delete-account" style={{ ...S.link, textDecoration: 'underline' }}>account deletion page</Link> to request deletion of your account and associated data.</p>
+        <p>In the latest version of the Bluru Fresh app, open <strong>You</strong>, then <strong>Delete account</strong>. If you don&apos;t have the app, follow the instructions on our <Link href="/legal/delete-account" style={{ ...S.link, textDecoration: 'underline' }}>account deletion page</Link> to request deletion of your account and associated data.</p>
       </div>
 
       <Section title="1. Introduction">
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
         <ul style={S.ul}>
           <li><strong>Usage Data:</strong> Pages visited, buttons clicked, time spent on the Platform, browser type, and device type.</li>
           <li><strong>Device Data:</strong> IP address, device identifiers, and operating system.</li>
-          <li><strong>Location Data:</strong> Pin code entered for delivery availability check.</li>
+          <li><strong>Location Data:</strong> The pin code you enter, and the exact map pin of your delivery address. If you allow it, we use your phone&apos;s location to place that pin. We use this to check that we deliver to you and to bring your order to the right door.</li>
         </ul>
 
         <h3 style={S.h3}>2.3 Payment Information</h3>
@@ -81,7 +81,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="6. Data Retention">
-        <p>We retain your personal information for as long as necessary to fulfill the purposes outlined in this Policy, or as required by applicable law. You may request deletion of your account and associated data by contacting us (subject to legal retention obligations).</p>
+        <p>We retain your personal information for as long as necessary to fulfill the purposes outlined in this Policy, or as required by applicable law. You can delete your account in the Bluru Fresh app under You, then Delete account, or by contacting us. Past orders and payments are kept without your name, phone number or address, for our accounts and tax.</p>
       </Section>
 
       <Section title="7. Your Rights">

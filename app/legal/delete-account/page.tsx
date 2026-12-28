@@ -17,11 +17,21 @@ export default function DeleteAccountPage() {
         Delete your Bluru Fresh account
       </h1>
       <p style={{ marginBottom: '1.5rem' }}>
-        Bluru Fresh is operated by The Chicken Shack. You can request permanent deletion of your account and associated personal data from the Bluru Fresh Android app and website, even if you have uninstalled the app or cannot sign in.
+        Bluru Fresh is operated by The Chicken Shack. You can request permanent deletion of your account and associated personal data from the Bluru Fresh app and website, even if you have uninstalled the app or cannot sign in.
       </p>
 
+      <section style={{ marginBottom: '1.75rem' }} aria-labelledby="delete-in-app">
+        <h2 id="delete-in-app" className="text-xl font-bold mb-3">Delete it in the app</h2>
+        <ol className="list-decimal pl-5 space-y-2">
+          <li>Update to the latest version of the Bluru Fresh app and sign in.</li>
+          <li>Open <strong>You</strong>, then <strong>Delete account</strong>.</li>
+          <li>Tap <strong>Delete my account</strong> and confirm. Your account is deleted straight away and this can&rsquo;t be undone.</li>
+        </ol>
+        <p className="mt-3">If an order is on its way or an online payment is not finished, wait until it is complete. Past orders and payments are kept for our accounts and tax, without your name, phone number or address.</p>
+      </section>
+
       <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 sm:p-6 mb-8" aria-labelledby="request-deletion">
-        <h2 id="request-deletion" className="text-xl font-bold mb-3">Request account deletion</h2>
+        <h2 id="request-deletion" className="text-xl font-bold mb-3">Don&rsquo;t have the app? Request deletion by email</h2>
         <ol className="list-decimal pl-5 space-y-2 mb-5">
           <li>Email <a className="underline font-medium" href={requestLink}>{requestEmail}</a> using the subject “Bluru Fresh account deletion request”.</li>
           <li>Include your name and the mobile number registered to your Bluru Fresh account.</li>
